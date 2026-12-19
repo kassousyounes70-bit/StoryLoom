@@ -1,0 +1,313 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "title": "THE LAST NIGHT",
+    "subtitle": "A PAPER-CUTOUT SURVIVAL TALE",
+    "duration": 60,
+    "orientation": "16:9",
+    "quality": "720p",
+    "fps": 30,
+    "mood": "horror",
+    "music_mood": "mysterious",
+    "curtains": false,
+    "wires": false,
+    "palette": {
+      "bg_top": "#0D1017",
+      "bg_bottom": "#261B22",
+      "accent": "#C9A255",
+      "glow": "#9DB86B",
+      "ground": "#201D24"
+    }
+  },
+  "backgrounds": {
+    "ruined_city": {
+      "sky_top": "#0C0F16",
+      "sky_bottom": "#2B1922",
+      "ground_color": "#1E1B22",
+      "ground_y": 0.78,
+      "layers": [
+        {
+          "name": "distant_moon",
+          "scroll_speed": 0.0,
+          "shapes": [
+            { "type": "circle", "x": 0.80, "y": 0.18, "r": 0.06, "color": "#E6D5A8", "border": true }
+          ]
+        },
+        {
+          "name": "far_ruins",
+          "scroll_speed": 0.18,
+          "shapes": [
+            { "type": "polygon", "points": [[0.0,0.78],[0.0,0.44],[0.08,0.44],[0.10,0.52],[0.16,0.40],[0.24,0.40],[0.24,0.78]], "color": "#1B1821", "border": false },
+            { "type": "polygon", "points": [[0.32,0.78],[0.32,0.34],[0.39,0.38],[0.45,0.30],[0.50,0.36],[0.50,0.78]], "color": "#1E1A24", "border": false },
+            { "type": "polygon", "points": [[0.60,0.78],[0.60,0.46],[0.66,0.41],[0.74,0.48],[0.74,0.78]], "color": "#1B1821", "border": false },
+            { "type": "polygon", "points": [[0.82,0.78],[0.82,0.36],[0.90,0.39],[0.94,0.32],[1.0,0.38],[1.0,0.78]], "color": "#19161E", "border": false }
+          ]
+        },
+        {
+          "name": "mid_buildings",
+          "scroll_speed": 0.45,
+          "shapes": [
+            { "type": "rect", "x": 0.05, "y": 0.48, "w": 0.11, "h": 0.30, "color": "#2A242D", "border": true },
+            { "type": "rect", "x": 0.40, "y": 0.42, "w": 0.12, "h": 0.36, "color": "#2F262E", "border": true },
+            { "type": "rect", "x": 0.78, "y": 0.49, "w": 0.10, "h": 0.29, "color": "#2A242D", "border": true }
+          ]
+        },
+        {
+          "name": "street_posts",
+          "scroll_speed": 1.0,
+          "shapes": [
+            { "type": "rect", "x": 0.18, "y": 0.56, "w": 0.012, "h": 0.22, "color": "#3C3640", "border": false },
+            { "type": "rect", "x": 0.62, "y": 0.56, "w": 0.012, "h": 0.22, "color": "#3C3640", "border": false },
+            { "type": "rect", "x": 0.08, "y": 0.85, "w": 0.12, "h": 0.018, "color": "#8E7A4E", "border": false },
+            { "type": "rect", "x": 0.42, "y": 0.85, "w": 0.12, "h": 0.018, "color": "#8E7A4E", "border": false },
+            { "type": "rect", "x": 0.76, "y": 0.85, "w": 0.12, "h": 0.018, "color": "#8E7A4E", "border": false }
+          ]
+        }
+      ]
+    },
+    "dawn_harbor": {
+      "sky_top": "#1A2238",
+      "sky_bottom": "#C47E5A",
+      "ground_color": "#14293A",
+      "ground_y": 0.72,
+      "layers": [
+        {
+          "name": "dawn_sun",
+          "scroll_speed": 0.0,
+          "shapes": [
+            { "type": "circle", "x": 0.72, "y": 0.66, "r": 0.11, "color": "#F5D08A", "border": true }
+          ]
+        },
+        {
+          "name": "distant_shore",
+          "scroll_speed": 0.12,
+          "shapes": [
+            { "type": "polygon", "points": [[0.0,0.72],[0.15,0.58],[0.34,0.64],[0.52,0.55],[0.68,0.66],[0.88,0.58],[1.0,0.72]], "color": "#262E44", "border": false }
+          ]
+        }
+      ]
+    }
+  },
+  "characters": {
+    "survivor": {
+      "scale": 1.0,
+      "parts": {
+        "torso": [
+          { "type": "rect", "x": -18, "y": -28, "w": 36, "h": 56, "color": "#4A5A4A", "radius": 8, "border": true },
+          { "type": "rect", "x": -20, "y": -8, "w": 40, "h": 10, "color": "#7D5E3A", "radius": 3, "border": false }
+        ],
+        "head": [
+          { "type": "circle", "x": 0, "y": 0, "r": 21, "color": "#DEC1A4", "border": true },
+          { "type": "polygon", "points": [[-22,-6],[22,-6],[16,-24],[-16,-24]], "color": "#3B4A3C", "border": false },
+          { "type": "circle", "x": 7, "y": -1, "r": 3.2, "color": "#1E1920", "border": false },
+          { "type": "line", "x1": 1, "y1": 9, "x2": 11, "y2": 8, "color": "#6E4B3A", "width": 2.5 }
+        ],
+        "arm_l": [
+          { "type": "rect", "x": -8, "y": -4, "w": 16, "h": 44, "color": "#3E4C3E", "radius": 7, "border": true }
+        ],
+        "arm_r": [
+          { "type": "rect", "x": -8, "y": -4, "w": 16, "h": 44, "color": "#4A5A4A", "radius": 7, "border": true }
+        ],
+        "leg_l": [
+          { "type": "rect", "x": -9, "y": -4, "w": 18, "h": 52, "color": "#2C303A", "radius": 6, "border": true }
+        ],
+        "leg_r": [
+          { "type": "rect", "x": -9, "y": -4, "w": 18, "h": 52, "color": "#383D49", "radius": 6, "border": true }
+        ]
+      }
+    },
+    "zombie": {
+      "scale": 0.98,
+      "parts": {
+        "torso": [
+          { "type": "rect", "x": -18, "y": -26, "w": 36, "h": 54, "color": "#49413D", "radius": 7, "border": true },
+          { "type": "polygon", "points": [[-10,-18],[6,-10],[-4,12]], "color": "#6E2C2C", "border": false }
+        ],
+        "head": [
+          { "type": "circle", "x": 0, "y": 0, "r": 21, "color": "#8A9E74", "border": true },
+          { "type": "circle", "x": 7, "y": -3, "r": 4.2, "color": "#F0E6A2", "border": false },
+          { "type": "rect", "x": 0, "y": 6, "w": 13, "h": 7, "color": "#2E2022", "radius": 2, "border": false }
+        ],
+        "arm_l": [
+          { "type": "rect", "x": -7, "y": -4, "w": 14, "h": 46, "color": "#7B8F67", "radius": 6, "border": true }
+        ],
+        "arm_r": [
+          { "type": "rect", "x": -7, "y": -4, "w": 14, "h": 46, "color": "#8A9E74", "radius": 6, "border": true }
+        ],
+        "leg_l": [
+          { "type": "rect", "x": -9, "y": -4, "w": 18, "h": 50, "color": "#343038", "radius": 6, "border": true }
+        ],
+        "leg_r": [
+          { "type": "rect", "x": -9, "y": -4, "w": 18, "h": 50, "color": "#3F3A42", "radius": 6, "border": true }
+        ]
+      }
+    }
+  },
+  "props": {
+    "flashlight": {
+      "shapes": [
+        { "type": "rect", "x": -4, "y": -6, "w": 24, "h": 11, "color": "#3E3F4A", "radius": 3, "border": true },
+        { "type": "rect", "x": 18, "y": -8, "w": 7, "h": 15, "color": "#FFE799", "radius": 2, "border": false }
+      ]
+    },
+    "getaway_car": {
+      "shapes": [
+        { "type": "rect", "x": -110, "y": -32, "w": 220, "h": 46, "color": "#7A3434", "radius": 10, "border": true },
+        { "type": "polygon", "points": [[-66,-32],[-40,-76],[44,-76],[74,-32]], "color": "#642A2A", "border": true },
+        { "type": "polygon", "points": [[-52,-36],[-34,-68],[8,-68],[8,-36]], "color": "#9EC0CC", "border": false },
+        { "type": "polygon", "points": [[16,-36],[16,-68],[38,-68],[60,-36]], "color": "#9EC0CC", "border": false },
+        { "type": "circle", "x": -68, "y": 18, "r": 24, "color": "#1E1C22", "border": true },
+        { "type": "circle", "x": 68, "y": 18, "r": 24, "color": "#1E1C22", "border": true },
+        { "type": "circle", "x": -68, "y": 18, "r": 9, "color": "#C9A255", "border": false },
+        { "type": "circle", "x": 68, "y": 18, "r": 9, "color": "#C9A255", "border": false },
+        { "type": "rect", "x": 104, "y": -20, "w": 12, "h": 12, "color": "#FFE89A", "radius": 3, "border": false }
+      ]
+    },
+    "harbor_boat": {
+      "shapes": [
+        { "type": "polygon", "points": [[-105,-8],[115,-8],[84,34],[-82,34]], "color": "#6C4A33", "border": true },
+        { "type": "rect", "x": -68, "y": -18, "w": 136, "h": 12, "color": "#8E6546", "radius": 3, "border": false },
+        { "type": "rect", "x": -4, "y": -110, "w": 8, "h": 102, "color": "#C9A255", "radius": 2, "border": false },
+        { "type": "polygon", "points": [[4,-104],[68,-38],[4,-32]], "color": "#EFE6D4", "border": true }
+      ]
+    }
+  },
+  "effects": {
+    "night_horror": ["fog", "embers"],
+    "chase_storm": ["rain", "fog", "shake", "lightning"]
+  },
+  "scenes": [
+    {
+      "id": "scene_1_outbreak",
+      "start": 0,
+      "end": 16,
+      "background": "ruined_city",
+      "scroll_speed": 0.12,
+      "transition_in": "fade_black",
+      "transition_out": "cut",
+      "effects": ["fog", "embers", "flashlight_beam"],
+      "narration": "THE LAST NIGHT — The city fell silent after dusk.",
+      "actors": [
+        {
+          "character": "survivor",
+          "from_x": -0.34,
+          "to_x": 0.08,
+          "action": "walk",
+          "facing": 1,
+          "attach_prop": "flashlight",
+          "keyframes": [
+            { "at": 0.0, "arm_r": -55 },
+            { "at": 0.5, "arm_r": -80 },
+            { "at": 1.0, "arm_r": -65 }
+          ]
+        },
+        {
+          "character": "zombie",
+          "from_x": -0.62,
+          "to_x": -0.26,
+          "action": "zombie_limp",
+          "facing": 1
+        }
+      ],
+      "props": []
+    },
+    {
+      "id": "scene_2_chase",
+      "start": 16,
+      "end": 32,
+      "background": "ruined_city",
+      "scroll_speed": 0.85,
+      "transition_in": "cut",
+      "transition_out": "fade_black",
+      "effects": ["rain", "fog", "embers", "lightning", "shake"],
+      "narration": "They heard the footsteps — run before they catch you!",
+      "actors": [
+        {
+          "character": "survivor",
+          "from_x": -0.05,
+          "to_x": 0.18,
+          "action": "run",
+          "facing": 1
+        },
+        {
+          "character": "zombie",
+          "from_x": -0.36,
+          "to_x": -0.18,
+          "action": "zombie_limp",
+          "facing": 1
+        },
+        {
+          "character": "zombie",
+          "from_x": -0.52,
+          "to_x": -0.34,
+          "action": "zombie_limp",
+          "facing": 1,
+          "phase": 1.8
+        }
+      ],
+      "props": []
+    },
+    {
+      "id": "scene_3_escape_car",
+      "start": 32,
+      "end": 48,
+      "background": "ruined_city",
+      "scroll_speed": 1.9,
+      "transition_in": "fade_black",
+      "transition_out": "fade_black",
+      "effects": ["rain", "fog", "flashlight_beam"],
+      "narration": "Into the getaway car — outrunning the burning ruins.",
+      "actors": [
+        {
+          "character": "survivor",
+          "from_x": 0.0,
+          "to_x": 0.0,
+          "y_offset": -38,
+          "action": "drive_bounce",
+          "facing": 1,
+          "scale": 0.72
+        }
+      ],
+      "props": [
+        {
+          "prop": "getaway_car",
+          "x": 0.0,
+          "y": 0.76,
+          "motion": "drive_bounce",
+          "scale": 1.05
+        }
+      ]
+    },
+    {
+      "id": "scene_4_dawn_boat",
+      "start": 48,
+      "end": 60,
+      "background": "dawn_harbor",
+      "scroll_speed": 0.35,
+      "transition_in": "fade_black",
+      "transition_out": "fade_black",
+      "effects": ["waves", "dust"],
+      "narration": "HUMANITY'S LAST HOPE — Beyond the dark water waits dawn.",
+      "actors": [
+        {
+          "character": "survivor",
+          "from_x": -0.02,
+          "to_x": -0.02,
+          "y_offset": -34,
+          "action": "boat_rock",
+          "facing": 1,
+          "scale": 0.78
+        }
+      ],
+      "props": [
+        {
+          "prop": "harbor_boat",
+          "x": 0.0,
+          "y": 0.72,
+          "motion": "boat_rock",
+          "scale": 1.05
+        }
+      ]
+    }
+  ]
+}

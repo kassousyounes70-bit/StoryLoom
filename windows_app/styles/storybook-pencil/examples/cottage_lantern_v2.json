@@ -1,0 +1,192 @@
+{
+  "meta": {
+    "title": "The Lantern on the Hill",
+    "subtitle": "STORYBOOK PENCIL & WATERCOLOUR",
+    "duration": 20,
+    "orientation": "16:9",
+    "quality": "720p",
+    "fps": 30,
+    "music_mood": "calm",
+    "music": true,
+    "paper_color": "#F6EFE0",
+    "ink_color": "#342D2A",
+    "line_boil": true
+  },
+  "backgrounds": {
+    "hillside_dusk": {
+      "sky_top": "#94B2C4",
+      "sky_bottom": "#F4CE94",
+      "layers": [
+        {
+          "parallax": 0.1,
+          "color": "#FDF8EE",
+          "alpha": 0.55,
+          "hatch": false,
+          "shapes": [
+            { "type": "ellipse", "cx": 0.22, "cy": 0.22, "rx": 0.09, "ry": 0.04 },
+            { "type": "ellipse", "cx": 0.52, "cy": 0.18, "rx": 0.08, "ry": 0.035 },
+            { "type": "ellipse", "cx": 0.80, "cy": 0.23, "rx": 0.09, "ry": 0.038 }
+          ]
+        },
+        {
+          "parallax": 0.25,
+          "color": "#8EA2AE",
+          "alpha": 0.48,
+          "hatch": false,
+          "shapes": [
+            { "type": "polygon", "points": [[0.0, 0.56], [0.22, 0.49], [0.48, 0.55], [0.76, 0.48], [1.0, 0.54], [1.0, 1.0], [0.0, 1.0]] }
+          ]
+        },
+        {
+          "parallax": 0.45,
+          "color": "#98A880",
+          "alpha": 0.58,
+          "hatch": true,
+          "shapes": [
+            { "type": "polygon", "points": [[0.0, 0.65], [0.28, 0.59], [0.62, 0.64], [1.0, 0.60], [1.0, 1.0], [0.0, 1.0]] }
+          ]
+        },
+        {
+          "parallax": 0.75,
+          "color": "#7C9064",
+          "alpha": 0.64,
+          "hatch": true,
+          "shapes": [
+            { "type": "polygon", "points": [[0.0, 0.76], [0.35, 0.73], [0.72, 0.77], [1.0, 0.74], [1.0, 1.0], [0.0, 1.0]] }
+          ]
+        }
+      ]
+    },
+    "misty_harbor": {
+      "sky_top": "#70869A",
+      "sky_bottom": "#E4C8A2",
+      "layers": [
+        {
+          "parallax": 0.2,
+          "color": "#7F93A0",
+          "alpha": 0.5,
+          "hatch": false,
+          "shapes": [
+            { "type": "polygon", "points": [[0.0, 0.60], [0.3, 0.52], [0.65, 0.58], [1.0, 0.51], [1.0, 1.0], [0.0, 1.0]] }
+          ]
+        },
+        {
+          "parallax": 0.5,
+          "color": "#648296",
+          "alpha": 0.62,
+          "hatch": true,
+          "shapes": [
+            { "type": "rect", "x": 0.0, "y": 0.66, "w": 1.0, "h": 0.34 }
+          ]
+        }
+      ]
+    }
+  },
+  "characters": {
+    "traveler": {
+      "scale": 1.0,
+      "parts": {
+        "torso": [
+          { "type": "polygon", "points": [[-16, -24], [16, -24], [24, 34], [-26, 32]], "color": "#D69852", "hatch": true }
+        ],
+        "head": [
+          { "type": "circle", "cx": 0, "cy": -46, "r": 16, "color": "#F6E0C2" },
+          { "type": "polygon", "points": [[-20, -48], [-10, -68], [12, -64], [20, -48]], "color": "#B25C48" },
+          { "type": "circle", "cx": 6, "cy": -45, "r": 2.2, "color": "#342D2A", "no_outline": true }
+        ]
+      }
+    }
+  },
+  "props": {
+    "cottage": {
+      "shapes": [
+        { "type": "rect", "x": -95, "y": -55, "w": 190, "h": 95, "color": "#F4E8CE", "opaque": true },
+        { "type": "polygon", "points": [[95, -55], [140, -68], [140, 26], [95, 40]], "color": "#D6C6AA", "hatch": true, "opaque": true },
+        { "type": "polygon", "points": [[-116, -50], [0, -135], [116, -50]], "color": "#C0725A", "opaque": true },
+        { "type": "polygon", "points": [[0, -135], [156, -68], [116, -50]], "color": "#9A5846", "hatch": true, "opaque": true },
+        { "type": "rect", "x": -18, "y": -15, "w": 36, "h": 55, "color": "#805C42", "opaque": true },
+        { "type": "rect", "x": -72, "y": -32, "w": 36, "h": 34, "color": "#FFDA78", "opaque": true },
+        { "type": "rect", "x": 38, "y": -32, "w": 36, "h": 34, "color": "#FFDA78", "opaque": true }
+      ]
+    },
+    "oak_tree": {
+      "shapes": [
+        { "type": "polygon", "points": [[-18, 80], [-10, -40], [10, -40], [22, 80]], "color": "#80664E", "opaque": true },
+        { "type": "ellipse", "cx": 0, "cy": -95, "rx": 92, "ry": 64, "color": "#748C5C", "hatch": true, "opaque": true }
+      ]
+    },
+    "lantern": {
+      "shapes": [
+        { "type": "rect", "x": -7, "y": -8, "w": 14, "h": 18, "color": "#FFDA76", "glow": true }
+      ]
+    },
+    "sailboat": {
+      "shapes": [
+        { "type": "polygon", "points": [[-78, 0], [78, 0], [56, 36], [-56, 36]], "color": "#9A6E50", "hatch": true, "opaque": true },
+        { "type": "line", "x1": 0, "y1": 0, "x2": 0, "y2": -115, "color": "#4A3A32", "width": 4 },
+        { "type": "polygon", "points": [[4, -108], [66, -24], [4, -18]], "color": "#FAF2E2", "opaque": true }
+      ]
+    }
+  },
+  "effects": {
+    "soft_sun": { "type": "sunbeam", "color": "#FCE098", "intensity": 0.65 },
+    "meadow_motes": { "type": "fireflies", "color": "#FFEEB2", "intensity": 0.7 },
+    "sea_mist": { "type": "fog", "color": "#E8E4DC", "intensity": 0.45 },
+    "gentle_waves": { "type": "waves", "color": "#5D7F94", "intensity": 0.6 }
+  },
+  "scenes": [
+    {
+      "id": "scene_1",
+      "start": 0,
+      "end": 11,
+      "background": "hillside_dusk",
+      "transition_in": "draw_on",
+      "narration": "A warm lantern flickered on the quiet road home.",
+      "scroll_speed": 0,
+      "effects": ["soft_sun", "meadow_motes"],
+      "props": [
+        { "id": "cottage", "x": 0.74, "y": 0.60, "scale": 0.92 },
+        { "id": "oak_tree", "x": 0.91, "y": 0.60, "scale": 0.85 }
+      ],
+      "characters": [
+        {
+          "id": "traveler",
+          "x": 0.16,
+          "y": 0.72,
+          "move_to_x": 0.54,
+          "move_to_y": 0.67,
+          "scale": 1.05,
+          "facing": "right",
+          "action": "walk",
+          "attached_prop": "lantern"
+        }
+      ]
+    },
+    {
+      "id": "scene_2",
+      "start": 11,
+      "end": 20,
+      "background": "misty_harbor",
+      "transition_in": "fade",
+      "narration": "At dawn, the traveler set sail toward distant shores.",
+      "scroll_speed": 18,
+      "effects": ["sea_mist", "gentle_waves"],
+      "props": [
+        { "id": "sailboat", "x": 0.52, "y": 0.68, "scale": 1.05, "bob": true }
+      ],
+      "characters": [
+        {
+          "id": "traveler",
+          "x": 0.49,
+          "y": 0.62,
+          "move_to_x": 0.49,
+          "move_to_y": 0.62,
+          "scale": 0.78,
+          "facing": "right",
+          "action": "idle",
+          "attached_prop": "lantern"
+        }
+      ]
+    }
+  ]
+}
