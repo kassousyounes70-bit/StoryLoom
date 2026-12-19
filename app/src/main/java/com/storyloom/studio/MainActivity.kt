@@ -56,6 +56,13 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun readAssetText(context: Context, path: String): String? {
+    val clean = path.removePrefix("styles/")
+    val slash = clean.indexOf('/')
+    if (slash > 0) {
+        val sid = clean.substring(0, slash)
+        val rel = clean.substring(slash + 1)
+        return CatalogClient.readInstalledFile(context, sid, rel)
+    }
     return try {
         context.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
     } catch (_: Exception) {
@@ -152,10 +159,39 @@ fun StoryLoomApp() {
     val context = LocalContext.current
     val styles = remember { ManifestLoader.load(context) }
     var selected by remember { mutableStateOf<StylePack?>(null) }
+    var onlineStatus by remember { mutableStateOf("جارٍ التحقق من Vercel...") }
+    var appUpdate by remember { mutableStateOf<CatalogClient.AppUpdateInfo?>(null) }
+    var remoteStyles by remember { mutableStateOf<List<CatalogClient.RemoteStyle>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        thread(name = "catalog-fetch") {
+            try {
+                val cat = CatalogClient.fetchCatalog()
+                val upd = cat.androidUpdate
+                (context as? ComponentActivity)?.runOnUiThread {
+                    remoteStyles = cat.styles
+                    if (upd != null && CatalogClient.isNewerVersion(upd.latest, CatalogClient.APP_VERSION)) {
+                        appUpdate = upd
+                    }
+                    onlineStatus = "متصل بـ Vercel · v${CatalogClient.APP_VERSION}"
+                }
+            } catch (_: Exception) {
+                (context as? ComponentActivity)?.runOnUiThread {
+                    onlineStatus = "وضع بدون إنترنت · v${CatalogClient.APP_VERSION}"
+                }
+            }
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = ObsidianBg) {
         if (selected == null) {
-            GalleryScreen(styles = styles, onSelect = { selected = it })
+            GalleryScreen(
+                styles = styles,
+                remoteStyles = remoteStyles,
+                onlineStatus = onlineStatus,
+                appUpdate = appUpdate,
+                onSelect = { selected = it }
+            )
         } else {
             StyleDetailScreen(style = selected!!, onBack = { selected = null })
         }
@@ -163,7 +199,16 @@ fun StoryLoomApp() {
 }
 
 @Composable
-fun GalleryScreen(styles: List<StylePack>, onSelect: (StylePack) -> Unit) {
+fun GalleryScreen(
+    styles: List<StylePack>,
+    remoteStyles: List<CatalogClient.RemoteStyle> = emptyList(),
+    onlineStatus: String = "",
+    appUpdate: CatalogClient.AppUpdateInfo? = null,
+    onSelect: (StylePack) -> Unit
+) {
+    val context = LocalContext.current
+    var dlMsg by remember { mutableStateOf<String?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -172,11 +217,36 @@ fun GalleryScreen(styles: List<StylePack>, onSelect: (StylePack) -> Unit) {
     ) {
         Text(text = "StoryLoom", color = GoldAccent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Text(
-            text = "اختر أسلوب التحريك للبدء (يعمل بدون إنترنت)",
+            text = if (onlineStatus.isBlank()) "اختر أسلوب التحريك للبدء" else onlineStatus,
             color = MutedText,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
         )
+        if (appUpdate != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF2C213D)),
+                border = BorderStroke(1.dp, GoldAccent)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("يتوفر تحديث للتطبيق: v${appUpdate.latest}", color = GoldAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    if (appUpdate.url.isNotBlank()) {
+                        TextButton(onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(appUpdate.url)))
+                            } catch (_: Exception) {}
+                        }) { Text("تحديث", color = CyanGlow) }
+                    }
+                }
+            }
+        }
+        if (dlMsg != null) {
+            Text(dlMsg!!, color = OkGreen, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        }
 
         if (styles.isEmpty()) {
             Card(
