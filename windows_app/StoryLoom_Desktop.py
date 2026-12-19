@@ -32,6 +32,8 @@ from storybook_pencil_engine import render_storybook_pencil  # noqa: E402
 import audio_mixer  # noqa: E402
 import text_shaper  # noqa: E402
 import rig_engine  # noqa: E402
+import catalog_client  # noqa: E402
+import webbrowser
 
 # StoryLoom Theme
 BG = "#110D1E"
@@ -70,7 +72,7 @@ STYLES = [
 
 
 def read_resource(rel_path):
-    for base in (RES_DIR, APP_DIR):
+    for base in (APP_DIR, RES_DIR):
         full = os.path.join(base, rel_path)
         if os.path.exists(full):
             with open(full, "r", encoding="utf-8") as f:
@@ -113,11 +115,17 @@ class StoryLoomDesktopApp:
         self.music_var = tk.BooleanVar(value=True)
         self.auto_open_var = tk.BooleanVar(value=True)
         self.status_var = tk.StringVar(value="جاهز")
+        self.online_catalog = None
+        self.update_info = None
+        self.catalog_status = "جارٍ التحقق من التحديثات..."
+        self.styles_dir = os.path.join(APP_DIR, "styles")
+        os.makedirs(self.styles_dir, exist_ok=True)
 
         self._configure_ttk()
         self.container = tk.Frame(self.root, bg=BG)
         self.container.pack(fill="both", expand=True)
         self.show_gallery()
+        self._fetch_catalog_async()
 
     def _configure_ttk(self):
         style = ttk.Style()
@@ -198,13 +206,33 @@ class StoryLoomDesktopApp:
                 pady=7,
                 cursor="hand2",
             )
-            btn.pack(anchor="e")
+            btn_row = tk.Frame(card, bg=CARD)
+            btn_row.pack(fill="x")
+            btn.pack_forget()
+            tk.Button(btn_row, text="فتح هذا الأسلوب", command=lambda s=st: self.show_studio(s), bg=accent, fg=BG, activebackground=CREAM, font=("Segoe UI", 10, "bold"), relief="flat", padx=20, pady=7, cursor="hand2").pack(side="right")
+            remote_styles = (self.online_catalog or {}).get("styles") or []
+            rem = next((r for r in remote_styles if r.get("id") == st["id"]), None)
+            if rem:
+                inst_v = catalog_client.get_installed_version(self.styles_dir, st["id"], st["version"])
+                if catalog_client.is_newer_version(rem.get("version"), inst_v):
+                    tk.Button(btn_row, text=f"تحديث الأسلوب (v{rem.get('version')})", command=lambda r=rem: self._download_style(r), bg=CARD, fg=GOLD, font=("Segoe UI", 9, "bold"), relief="solid", bd=1, padx=12, pady=5, cursor="hand2").pack(side="left", padx=(0, 8))
+                if rem.get("preview_url"):
+                    tk.Button(btn_row, text="معاينة", command=lambda u=rem["preview_url"]: webbrowser.open(u), bg=CARD, fg=CYAN, font=("Segoe UI", 9), relief="solid", bd=1, padx=12, pady=5, cursor="hand2").pack(side="left")
+
+        # Optional update banner from Vercel catalog
+        if self.update_info:
+            ub = tk.Frame(body, bg="#2C213D", padx=16, pady=10, highlightbackground=GOLD, highlightthickness=1)
+            ub.pack(fill="x", pady=(0, 8), before=body.winfo_children()[0] if body.winfo_children() else None)
+            tk.Label(ub, text=f"يتوفر إصدار جديد من البرنامج: v{self.update_info.get('latest')}", bg="#2C213D", fg=GOLD, font=("Segoe UI", 10, "bold")).pack(side="right")
+            u_url = self.update_info.get("url", "")
+            if u_url:
+                tk.Button(ub, text="فتح صفحة التحديث", command=lambda u=u_url: webbrowser.open(u), bg=GOLD, fg=BG, font=("Segoe UI", 9, "bold"), relief="flat", padx=10, pady=3, cursor="hand2").pack(side="left")
 
         footer = tk.Frame(self.container, bg=BG, padx=26, pady=14)
         footer.pack(fill="x", side="bottom")
         tk.Label(
             footer,
-            text="كل أسلوب مستقل بمخططه ومهارته، وجميعها تستخدم نفس فكرة ملف story_v2.json الواحد.",
+            text=f"{self.catalog_status}  —  كل أسلوب مستقل بمخططه ومهارته.",
             bg=BG,
             fg=MUTED,
             font=("Segoe UI", 9),
@@ -482,6 +510,37 @@ class StoryLoomDesktopApp:
         except Exception as e:
             messagebox.showerror("خطأ", str(e))
 
+
+
+    def _fetch_catalog_async(self):
+        def worker():
+            try:
+                cat = catalog_client.fetch_catalog(timeout=8)
+                self.online_catalog = cat
+                win_upd = (cat.get("app_updates") or {}).get("windows") or {}
+                if win_upd and catalog_client.is_newer_version(win_upd.get("latest"), catalog_client.APP_VERSION):
+                    self.update_info = win_upd
+                self.catalog_status = f"متصل بـ Vercel · v{catalog_client.APP_VERSION}"
+            except Exception:
+                self.catalog_status = f"وضع بدون إنترنت · v{catalog_client.APP_VERSION}"
+            if self.current_style is None:
+                self.root.after(0, self.show_gallery)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _download_style(self, remote_entry):
+        sid = remote_entry.get("id", "")
+        self.catalog_status = f"جارٍ تحميل {remote_entry.get('name', sid)}..."
+        self.show_gallery()
+        def worker():
+            try:
+                catalog_client.download_and_install_style(remote_entry, self.styles_dir)
+                self.catalog_status = f"تم تحديث {remote_entry.get('name', sid)} بنجاح!"
+            except Exception as exc:
+                msg = str(exc)
+                self.root.after(0, lambda: messagebox.showerror("فشل التحميل", msg))
+                self.catalog_status = "تعذّر تحميل الأسلوب"
+            self.root.after(0, self.show_gallery)
+        threading.Thread(target=worker, daemon=True).start()
 
 def main():
     root = tk.Tk()
