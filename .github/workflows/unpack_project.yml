@@ -1,0 +1,35 @@
+name: Unpack StoryLoom Project
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "StoryLoom_Starter_Repo.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  unpack_project:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip project files into repo root
+        run: |
+          if [ -f "StoryLoom_Starter_Repo.zip" ]; then
+            unzip -o "StoryLoom_Starter_Repo.zip" -d .
+            rm "StoryLoom_Starter_Repo.zip"
+          else
+            echo "StoryLoom_Starter_Repo.zip not found"
+            exit 1
+          fi
+
+      - name: Commit extracted project files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Extract StoryLoom starter project" || echo "Nothing to commit"
+          git push
