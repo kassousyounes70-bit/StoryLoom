@@ -18,7 +18,7 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pillow numpy pyinstaller
+          pip install pillow numpy arabic-reshaper python-bidi pyinstaller
 
       - name: Build StoryLoom.exe from windows_app/
         shell: pwsh
@@ -29,6 +29,8 @@ jobs:
             --add-data "karagoz_engine_v2.py;." `
             --add-data "storybook_pencil_engine.py;." `
             --add-data "audio_synth.py;." `
+            --add-data "audio_mixer.py;." `
+            --add-data "text_shaper.py;." `
             StoryLoom_Desktop.py
 
       - name: Download and include ffmpeg.exe
