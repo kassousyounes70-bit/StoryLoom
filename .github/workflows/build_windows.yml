@@ -10,11 +10,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip StoryLoom_Windows_v2.zip
-        shell: pwsh
-        run: |
-          Expand-Archive -Path "StoryLoom_Windows_v2.zip" -DestinationPath "windows_build" -Force
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -25,13 +20,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install pillow numpy pyinstaller
 
-      - name: Build StoryLoom.exe
+      - name: Build StoryLoom.exe from windows_app/
         shell: pwsh
-        working-directory: windows_build
+        working-directory: windows_app
         run: |
           pyinstaller --noconsole --onefile --name "StoryLoom" `
             --add-data "styles;styles" `
             --add-data "karagoz_engine_v2.py;." `
+            --add-data "storybook_pencil_engine.py;." `
             --add-data "audio_synth.py;." `
             StoryLoom_Desktop.py
 
@@ -39,7 +35,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "release_bundle" | Out-Null
-          Copy-Item "windows_build/dist/StoryLoom.exe" "release_bundle/StoryLoom.exe"
+          Copy-Item "windows_app/dist/StoryLoom.exe" "release_bundle/StoryLoom.exe"
           Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "ffmpeg.zip"
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_tmp" -Force
           $ff = Get-ChildItem -Path "ffmpeg_tmp" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
