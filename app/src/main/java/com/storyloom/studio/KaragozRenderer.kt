@@ -439,6 +439,23 @@ object KaragozRenderer {
                 val ps = cdef.optDouble("scale", 1.0).toFloat() * act.optDouble("scale", 1.0).toFloat() * ui * (if (orientation == "16:9") 0.95f else 0.78f)
                 val phase = act.optDouble("phase", i * 1.3).toFloat()
                 val action = act.optString("action", "idle")
+                if (RigEngine.hasCustomRig(cdef) || action in setOf("fall", "jump", "sit", "row")) {
+                    val rx = w * 0.5f + lerp(act.optDouble("from_x", 0.0).toFloat(), act.optDouble("to_x", 0.0).toFloat(), frac) * w + shakeX
+                    val ry = groundY - 76f * ps + act.optDouble("y_offset", 0.0).toFloat() * ui + shakeY
+                    if (showWires) {
+                        p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.color = Color.argb(120, 212, 162, 68)
+                        c.drawLine(rx, 0f, rx, ry - 60f * ps, p)
+                    }
+                    val flipX = act.optString("facing", "right").equals("left", true)
+                    val rigPose = RigEngine.resolveCharacterPose(cdef, act, frac, t, phase)
+                    for (b in rigPose.bones) {
+                        val bx = rx + (if (flipX) -b.offsetX else b.offsetX) * ps
+                        val by = ry + b.offsetY * ps
+                        drawShapesArray(c, p, b.shapes, bx, by, ps, if (flipX) -b.angleDeg else b.angleDeg)
+                        if (b.hasJoint) drawBrad(c, p, bx, by, 3.4f * ps)
+                    }
+                    continue
+                }
                 val pose = poseForAction(action, t, phase)
                 val kfs = act.optJSONArray("keyframes")
                 val legL = interpKeyframe(kfs, frac, "leg_l", pose[0])

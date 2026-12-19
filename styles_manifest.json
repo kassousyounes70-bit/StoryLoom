@@ -7,12 +7,24 @@
       "id": "karagoz-paper-puppets",
       "name": "أسلوب عرائس الكراكوز المورّق",
       "name_en": "Karagoz Paper Puppets",
-      "version": "2.0.0",
-      "description": "محرك قصص مرن بأسلوب الكولاج الورقي والدمى المفصلية: يدعم أي نوع قصة (رعب، مغامرة، دراما، كوميديا، تاريخ) داخل ملف story_v2.json واحد مع خلفيات متحركة، شخصيات مخصصة، مركبات وعناصر، مؤثرات جوية وانتقالات.",
+      "version": "2.1.0",
+      "description": "دمى ورقية مفصلية بأسلوب الكولاج مع دبابيس نحاسية، خلفيات متحركة، كتابة عربية، أصوات متعددة ومفاصل هرمية (RigEngine) داخل ملف story_v2.json واحد.",
       "file": "style_packs/karagoz-paper-puppets-v2.zip",
-      "sha256": "d6d6c22dda66ec5385532f6fc9bd4891d80450fecbf5724a183ff10a76eade6a",
+      "sha256": "4e0fc1041160e16ec2be3c3fc58fb725f37eb012c415ebb2bb080f8fe093ec60",
       "min_app_version": "1.0.0",
       "preview_video": "previews/karagoz-paper-puppets.mp4",
+      "enabled": true
+    },
+    {
+      "id": "storybook-pencil",
+      "name": "Storybook Pencil",
+      "name_en": "Storybook Pencil & Watercolour",
+      "version": "1.0.0",
+      "description": "رسم يدوي بقلم الرصاص مع مسحات ألوان مائية شفافة، ورق دافئ محبّب، اهتزاز خطوط حيّ (Line Boil)، كتابة عربية ومفاصل هرمية (RigEngine).",
+      "file": "style_packs/storybook-pencil-v1.zip",
+      "sha256": "bcb04456ee12915157dfdac9054e320d11d467b2ed7cc4cdd85e1e9a1d455f46",
+      "min_app_version": "1.0.0",
+      "preview_video": "previews/storybook-pencil.mp4",
       "enabled": true
     }
   ]
