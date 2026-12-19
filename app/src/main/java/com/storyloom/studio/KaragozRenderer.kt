@@ -12,58 +12,50 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.Surface
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import kotlin.math.*
 import kotlin.random.Random
 
+/**
+ * StoryLoom — Karagoz Paper Puppets v2.0 Native Offline Renderer (Android 7.0+ / minSdk 24)
+ * Reads a single story_v2.json with 6 modular sections:
+ * meta, backgrounds, characters, props, effects, scenes.
+ */
 object KaragozRenderer {
 
-    data class RenderResult(val uri: Uri, val fileName: String, val width: Int, val height: Int, val durationSec: Double)
+    data class RenderResult(
+        val uri: Uri,
+        val fileName: String,
+        val width: Int,
+        val height: Int,
+        val durationSec: Double
+    )
 
-    private val CREAM_EDGE = Color.rgb(246, 237, 218)
-    private val CREAM_PAPER = Color.rgb(239, 228, 206)
-    private val GOLD_BRIGHT = Color.rgb(255, 226, 146)
+    private val CREAM_EDGE = Color.rgb(242, 232, 212)
     private val GOLD_BRAD = Color.rgb(212, 162, 68)
-    private val BRAD_DARK = Color.rgb(120, 82, 24)
+    private val GOLD_BRIGHT = Color.rgb(255, 226, 146)
 
-    private data class PuppetConfig(
-        val type: String,
-        val xRel: Float,
-        val yRel: Float,
-        val phase: Float,
-        val prop: String?
-    )
-
-    private data class ConfettiPiece(
-        val x: Float,
-        val y: Float,
-        val vx: Float,
-        val vy: Float,
-        val size: Float,
-        val color: Int,
-        val phase: Float
-    )
-
-    private fun parseColorOrDefault(raw: String?, default: Int): Int {
-        if (raw.isNullOrBlank()) return default
+    private fun parseColor(raw: String?, fallback: Int): Int {
+        if (raw.isNullOrBlank()) return fallback
         return try {
             Color.parseColor(if (raw.startsWith("#")) raw else "#$raw")
         } catch (_: Exception) {
-            default
+            fallback
         }
     }
 
     private fun computeSize(orientation: String, quality: String): Pair<Int, Int> {
-        val baseH = when (quality.lowercase()) {
+        val bh = when (quality.lowercase()) {
             "480p" -> 480
             "1080p" -> 1080
             else -> 720
         }
         var (w, h) = when (orientation) {
-            "9:16" -> Pair(baseH, (baseH * 16f / 9f).roundToInt())
-            "1:1" -> Pair(baseH, baseH)
-            else -> Pair((baseH * 16f / 9f).roundToInt(), baseH)
+            "9:16" -> Pair(bh, (bh * 16f / 9f).roundToInt())
+            "1:1" -> Pair(bh, bh)
+            else -> Pair((bh * 16f / 9f).roundToInt(), bh)
         }
         if (w % 2 != 0) w += 1
         if (h % 2 != 0) h += 1
@@ -72,15 +64,160 @@ object KaragozRenderer {
 
     private fun clamp01(x: Float) = max(0f, min(1f, x))
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-    private fun easeInOutCubic(t: Float): Float {
-        val x = clamp01(t)
-        return if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+
+    private fun drawBrad(c: Canvas, p: Paint, x: Float, y: Float, r: Float) {
+        p.style = Paint.Style.FILL
+        p.color = GOLD_BRAD
+        c.drawCircle(x, y, r, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = max(1f, r * 0.25f)
+        p.color = Color.rgb(110, 76, 22)
+        c.drawCircle(x, y, r, p)
+        p.style = Paint.Style.FILL
+        p.color = GOLD_BRIGHT
+        c.drawCircle(x - r * 0.25f, y - r * 0.25f, r * 0.25f, p)
     }
-    private fun easeOutBack(t: Float): Float {
-        val x = clamp01(t)
-        val c1 = 1.70158f
-        val c3 = c1 + 1f
-        return 1f + c3 * (x - 1f).pow(3) + c1 * (x - 1f).pow(2)
+
+    private fun drawShape(
+        c: Canvas,
+        p: Paint,
+        sh: JSONObject,
+        ox: Float,
+        oy: Float,
+        scale: Float,
+        wRef: Float,
+        hRef: Float,
+        normalized: Boolean
+    ) {
+        val type = sh.optString("type", "rect")
+        val col = parseColor(sh.optString("color", "#888888"), Color.GRAY)
+        val alpha = sh.optInt("alpha", 255).coerceIn(0, 255)
+        val fill = Color.argb(alpha, Color.red(col), Color.green(col), Color.blue(col))
+        val border = sh.optBoolean("border", true)
+        val bw = if (normalized) 3f else max(2f, 3f * scale)
+        val edge = Color.argb(alpha, Color.red(CREAM_EDGE), Color.green(CREAM_EDGE), Color.blue(CREAM_EDGE))
+
+        when (type) {
+            "rect" -> {
+                val x0 = ox + sh.optDouble("x", 0.0).toFloat() * (if (normalized) wRef else scale)
+                val y0 = oy + sh.optDouble("y", 0.0).toFloat() * (if (normalized) hRef else scale)
+                val x1 = x0 + sh.optDouble("w", 0.1).toFloat() * (if (normalized) wRef else scale)
+                val y1 = y0 + sh.optDouble("h", 0.1).toFloat() * (if (normalized) hRef else scale)
+                val rad = sh.optDouble("radius", 0.0).toFloat() * (if (normalized) hRef else scale)
+                p.style = Paint.Style.FILL
+                if (border) {
+                    p.color = edge
+                    c.drawRoundRect(x0 - bw, y0 - bw, x1 + bw, y1 + bw, rad + 2f, rad + 2f, p)
+                }
+                p.color = fill
+                c.drawRoundRect(x0, y0, x1, y1, rad, rad, p)
+            }
+            "circle" -> {
+                val cx = ox + sh.optDouble("x", 0.0).toFloat() * (if (normalized) wRef else scale)
+                val cy = oy + sh.optDouble("y", 0.0).toFloat() * (if (normalized) hRef else scale)
+                val r = sh.optDouble("r", 0.05).toFloat() * (if (normalized) min(wRef, hRef) else scale)
+                p.style = Paint.Style.FILL
+                if (border) {
+                    p.color = edge
+                    c.drawCircle(cx, cy, r + bw, p)
+                }
+                p.color = fill
+                c.drawCircle(cx, cy, r, p)
+            }
+            "oval" -> {
+                val cx = ox + sh.optDouble("x", 0.0).toFloat() * (if (normalized) wRef else scale)
+                val cy = oy + sh.optDouble("y", 0.0).toFloat() * (if (normalized) hRef else scale)
+                val rx = sh.optDouble("w", 0.1).toFloat() * (if (normalized) wRef else scale) * 0.5f
+                val ry = sh.optDouble("h", 0.1).toFloat() * (if (normalized) hRef else scale) * 0.5f
+                p.style = Paint.Style.FILL
+                if (border) {
+                    p.color = edge
+                    c.drawOval(cx - rx - bw, cy - ry - bw, cx + rx + bw, cy + ry + bw, p)
+                }
+                p.color = fill
+                c.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, p)
+            }
+            "polygon" -> {
+                val pts = sh.optJSONArray("points") ?: return
+                if (pts.length() < 3) return
+                val path = Path()
+                for (i in 0 until pts.length()) {
+                    val pt = pts.getJSONArray(i)
+                    val px = ox + pt.getDouble(0).toFloat() * (if (normalized) wRef else scale)
+                    val py = oy + pt.getDouble(1).toFloat() * (if (normalized) hRef else scale)
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                if (border) {
+                    p.style = Paint.Style.STROKE
+                    p.strokeWidth = bw * 2f
+                    p.color = edge
+                    c.drawPath(path, p)
+                }
+                p.style = Paint.Style.FILL
+                p.color = fill
+                c.drawPath(path, p)
+            }
+            "line" -> {
+                val x1 = ox + sh.optDouble("x1", 0.0).toFloat() * (if (normalized) wRef else scale)
+                val y1 = oy + sh.optDouble("y1", 0.0).toFloat() * (if (normalized) hRef else scale)
+                val x2 = ox + sh.optDouble("x2", 0.0).toFloat() * (if (normalized) wRef else scale)
+                val y2 = oy + sh.optDouble("y2", 0.0).toFloat() * (if (normalized) hRef else scale)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = max(1f, sh.optDouble("width", 2.0).toFloat() * (if (normalized) 1f else scale))
+                p.color = fill
+                c.drawLine(x1, y1, x2, y2, p)
+            }
+        }
+    }
+
+    private fun drawShapesArray(c: Canvas, p: Paint, arr: JSONArray?, ox: Float, oy: Float, scale: Float, angle: Float = 0f) {
+        if (arr == null) return
+        c.save()
+        c.translate(ox, oy)
+        c.rotate(angle)
+        for (i in 0 until arr.length()) {
+            drawShape(c, p, arr.getJSONObject(i), 0f, 0f, scale, 1f, 1f, false)
+        }
+        c.restore()
+    }
+
+    private fun interpKeyframe(kfs: JSONArray?, frac: Float, key: String, fallback: Float): Float {
+        if (kfs == null || kfs.length() == 0) return fallback
+        val pts = mutableListOf<Pair<Float, Float>>()
+        for (i in 0 until kfs.length()) {
+            val k = kfs.getJSONObject(i)
+            if (k.has(key)) pts.add(Pair(k.optDouble("at", 0.0).toFloat(), k.optDouble(key, 0.0).toFloat()))
+        }
+        if (pts.isEmpty()) return fallback
+        pts.sortBy { it.first }
+        if (frac <= pts.first().first) return pts.first().second
+        if (frac >= pts.last().first) return pts.last().second
+        for (i in 0 until pts.size - 1) {
+            val (t0, v0) = pts[i]
+            val (t1, v1) = pts[i + 1]
+            if (frac in t0..t1) {
+                return lerp(v0, v1, (frac - t0) / max(1e-5f, t1 - t0))
+            }
+        }
+        return fallback
+    }
+
+    private fun poseForAction(action: String, t: Float, phase: Float): FloatArray {
+        val p = t * (PI.toFloat() * 2f) + phase
+        // [legL, legR, armL, armR, bob, torsoTilt, headTilt]
+        return when (action) {
+            "run" -> floatArrayOf(sin(p * 1.9f) * 42f, -sin(p * 1.9f) * 42f, -sin(p * 1.9f) * 46f, sin(p * 1.9f) * 46f, -abs(sin(p * 1.9f)) * 16f, 10f, 6f)
+            "walk" -> floatArrayOf(sin(p * 1.1f) * 26f, -sin(p * 1.1f) * 26f, -sin(p * 1.1f) * 22f, sin(p * 1.1f) * 22f, -abs(sin(p * 1.1f)) * 7f, 3f, 2f)
+            "zombie_limp" -> floatArrayOf(sin(p * 0.65f) * 18f, -sin(p * 0.65f) * 8f, -72f + sin(p * 0.9f) * 8f, -68f - sin(p * 0.9f) * 8f, -abs(sin(p * 0.65f)) * 6f, 14f + sin(p * 0.65f) * 5f, 10f)
+            "drive_bounce" -> floatArrayOf(10f, 10f, -42f, -48f, sin(p * 4.5f) * 3.5f, 2f, sin(p * 4.5f) * 1.5f)
+            "boat_rock" -> floatArrayOf(5f, -5f, -18f, 12f, sin(p * 0.85f) * 6f, sin(p * 0.7f) * 5f, sin(p * 0.7f) * 4f)
+            "aim" -> floatArrayOf(4f, -4f, -10f, -78f, sin(p * 0.8f) * 3f, 2f, 0f)
+            "fall" -> floatArrayOf(15f, -15f, -50f, -30f, 18f, 70f, 20f)
+            "wave" -> floatArrayOf(4f, -4f, 10f, -135f + sin(p * 2.4f) * 28f, -abs(sin(p)) * 4f, 0f, sin(p) * 5f)
+            "dance" -> floatArrayOf(sin(p) * 24f, -sin(p) * 24f, -25f + sin(p) * 36f, 25f - sin(p) * 36f, -abs(sin(p)) * 18f, sin(p * 0.5f) * 7f, sin(p * 0.5f) * 9f)
+            else -> floatArrayOf(0f, 0f, -4f, 4f, sin(p * 0.7f) * 2.5f, 0f, sin(p * 0.5f) * 3f)
+        }
     }
 
     fun render(
@@ -88,76 +225,26 @@ object KaragozRenderer {
         storyJson: String,
         onProgress: (percent: Int, label: String) -> Unit
     ): RenderResult {
-        val cfg = JSONObject(storyJson)
-        val orientation = cfg.optString("orientation", "16:9")
-        val quality = cfg.optString("quality", "720p")
-        val duration = cfg.optDouble("duration", 15.0).coerceIn(3.0, 120.0).toFloat()
-        val fps = cfg.optInt("fps", 30).coerceIn(15, 30)
+        val root = JSONObject(storyJson)
+        val meta = root.optJSONObject("meta") ?: root
+        val duration = meta.optDouble("duration", 30.0).coerceIn(3.0, 120.0).toFloat()
+        val orientation = meta.optString("orientation", "16:9")
+        val quality = meta.optString("quality", "720p")
+        val fps = meta.optInt("fps", 30).coerceIn(15, 30)
+        val showWires = meta.optBoolean("wires", false)
+
         val (width, height) = computeSize(orientation, quality)
         val totalFrames = (duration * fps).roundToInt()
+        val ui = min(width, height) / 720f
 
-        val pal = cfg.optJSONObject("palette")
-        val bgColor = parseColorOrDefault(pal?.optString("bg"), Color.rgb(17, 13, 30))
-        val curtainColor = parseColorOrDefault(pal?.optString("curtain"), Color.rgb(68, 28, 56))
-        val curtainDark = Color.rgb(
-            (Color.red(curtainColor) * 0.68f).toInt(),
-            (Color.green(curtainColor) * 0.68f).toInt(),
-            (Color.blue(curtainColor) * 0.68f).toInt()
-        )
-        val goldColor = parseColorOrDefault(pal?.optString("accent"), Color.rgb(238, 192, 98))
-        val goldDim = Color.rgb(
-            (Color.red(goldColor) * 0.68f).toInt(),
-            (Color.green(goldColor) * 0.68f).toInt(),
-            (Color.blue(goldColor) * 0.68f).toInt()
-        )
-        val glowColor = parseColorOrDefault(pal?.optString("glow"), Color.rgb(118, 224, 240))
-        val floorColor = parseColorOrDefault(pal?.optString("floor"), Color.rgb(56, 36, 52))
+        val backgrounds = root.optJSONObject("backgrounds") ?: JSONObject()
+        val characters = root.optJSONObject("characters") ?: JSONObject()
+        val propsDef = root.optJSONObject("props") ?: JSONObject()
+        val scenes = root.optJSONArray("scenes") ?: JSONArray()
 
-        val titleText = cfg.optString("title", "THE BIRTHDAY SPECTACULAR")
-        val subtitleText = cfg.optString("subtitle", "PAPER PUPPET THEATER")
-        val bannerText = cfg.optString("banner_text", "HAPPY BIRTHDAY")
-        val finaleText = cfg.optString("finale_text", "MAKE A WISH")
-
-        val puppetsList = mutableListOf<PuppetConfig>()
-        val pArr = cfg.optJSONArray("puppets")
-        if (pArr != null && pArr.length() > 0) {
-            for (i in 0 until pArr.length()) {
-                val o = pArr.getJSONObject(i)
-                puppetsList.add(
-                    PuppetConfig(
-                        type = o.optString("type", "bear"),
-                        xRel = o.optDouble("x", 0.0).toFloat(),
-                        yRel = o.optDouble("y", 0.62).toFloat(),
-                        phase = o.optDouble("phase", i * 1.15).toFloat(),
-                        prop = if (o.has("prop") && !o.isNull("prop")) o.optString("prop") else null
-                    )
-                )
-            }
-        } else {
-            puppetsList.add(PuppetConfig("fox", -0.25f, 0.62f, 1.1f, null))
-            puppetsList.add(PuppetConfig("bear", 0.0f, 0.60f, 0.0f, "cupcake"))
-            puppetsList.add(PuppetConfig("rabbit", 0.25f, 0.62f, 2.2f, null))
-        }
-
-        val uiScale = min(width, height) / 720f
-        val puppetScale = uiScale * when (orientation) {
-            "9:16" -> 0.78f
-            "1:1" -> 0.85f
-            else -> 0.98f
-        }
-
-        val rng = Random(101)
-        val confetti = List(46) {
-            ConfettiPiece(
-                x = rng.nextFloat(),
-                y = rng.nextFloat(),
-                vx = (rng.nextFloat() - 0.5f) * 0.03f,
-                vy = 0.06f + rng.nextFloat() * 0.10f,
-                size = max(5f, (8f + rng.nextFloat() * 6f) * uiScale),
-                color = listOf(GOLD_BRIGHT, goldColor, CREAM_PAPER, glowColor, Color.rgb(228, 158, 168))[rng.nextInt(5)],
-                phase = rng.nextFloat() * 6.283f
-            )
-        }
+        val rng = Random(2026)
+        val rainDrops = List(90) { Triple(rng.nextFloat(), rng.nextFloat(), 0.55f + rng.nextFloat() * 0.45f) }
+        val embers = List(50) { Triple(rng.nextFloat(), rng.nextFloat(), 0.04f + rng.nextFloat() * 0.08f) }
 
         val fileName = "StoryLoom_${System.currentTimeMillis()}.mp4"
         val tempOut = File(context.cacheDir, fileName)
@@ -169,7 +256,6 @@ object KaragozRenderer {
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
         }
-
         val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val inputSurface: Surface = encoder.createInputSurface()
@@ -184,28 +270,24 @@ object KaragozRenderer {
             if (endOfStream) encoder.signalEndOfInputStream()
             var tries = 0
             while (true) {
-                val outIdx = encoder.dequeueOutputBuffer(bufferInfo, 10_000L)
+                val idx = encoder.dequeueOutputBuffer(bufferInfo, 10_000L)
                 when {
-                    outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                        if (!endOfStream || ++tries > 20) break
-                    }
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    idx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream || ++tries > 20) break
+                    idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         if (muxerStarted) throw IllegalStateException("Format changed twice")
                         trackIndex = muxer.addTrack(encoder.outputFormat)
                         muxer.start()
                         muxerStarted = true
                     }
-                    outIdx >= 0 -> {
-                        val outBuf = encoder.getOutputBuffer(outIdx) ?: continue
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                            bufferInfo.size = 0
-                        }
+                    idx >= 0 -> {
+                        val buf = encoder.getOutputBuffer(idx) ?: continue
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) bufferInfo.size = 0
                         if (bufferInfo.size != 0 && muxerStarted) {
-                            outBuf.position(bufferInfo.offset)
-                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                            muxer.writeSampleData(trackIndex, outBuf, bufferInfo)
+                            buf.position(bufferInfo.offset)
+                            buf.limit(bufferInfo.offset + bufferInfo.size)
+                            muxer.writeSampleData(trackIndex, buf, bufferInfo)
                         }
-                        encoder.releaseOutputBuffer(outIdx, false)
+                        encoder.releaseOutputBuffer(idx, false)
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
                     }
                 }
@@ -213,62 +295,25 @@ object KaragozRenderer {
         }
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val tCurtainStart = duration * 0.04f
-        val tCurtainDur = max(1.2f, duration * 0.10f)
-        val tSkyStart = duration * 0.08f
-        val tPuppetStart = duration * 0.13f
-        val tDanceStart = duration * 0.19f
-        val tBannerStart = duration * 0.28f
-        val tConfStart = duration * 0.34f
-        val tBowStart = duration * 0.80f
-        val tFinaleStart = duration * 0.76f
-        val tFadeStart = duration * 0.93f
+        val w = width.toFloat()
+        val h = height.toFloat()
 
         try {
             for (fi in 0 until totalFrames) {
                 val t = fi.toFloat() / fps.toFloat()
+                val sc = findScene(scenes, t)
                 val canvas = inputSurface.lockCanvas(null)
                 try {
-                    drawFrame(
-                        canvas = canvas,
-                        w = width.toFloat(),
-                        h = height.toFloat(),
-                        t = t,
-                        duration = duration,
-                        uiScale = uiScale,
-                        puppetScale = puppetScale,
-                        bgColor = bgColor,
-                        curtainColor = curtainColor,
-                        curtainDark = curtainDark,
-                        goldColor = goldColor,
-                        goldDim = goldDim,
-                        glowColor = glowColor,
-                        floorColor = floorColor,
-                        titleText = titleText,
-                        subtitleText = subtitleText,
-                        bannerText = bannerText,
-                        finaleText = finaleText,
-                        puppets = puppetsList,
-                        confetti = confetti,
-                        paint = paint,
-                        tCurtainStart = tCurtainStart,
-                        tCurtainDur = tCurtainDur,
-                        tSkyStart = tSkyStart,
-                        tPuppetStart = tPuppetStart,
-                        tDanceStart = tDanceStart,
-                        tBannerStart = tBannerStart,
-                        tConfStart = tConfStart,
-                        tBowStart = tBowStart,
-                        tFinaleStart = tFinaleStart,
-                        tFadeStart = tFadeStart
+                    drawSceneFrame(
+                        canvas, paint, w, h, t, ui, orientation, showWires,
+                        sc, backgrounds, characters, propsDef, rainDrops, embers
                     )
                 } finally {
                     inputSurface.unlockCanvasAndPost(canvas)
                 }
                 drainEncoder(false)
                 if (fi % 5 == 0 || fi == totalFrames - 1) {
-                    val pct = (((fi + 1).toFloat() / totalFrames) * 100f).toInt().coerceIn(0, 100)
-                    onProgress(pct, "جارٍ التصيير: ${fi + 1} / $totalFrames إطار")
+                    onProgress((((fi + 1).toFloat() / totalFrames) * 100f).toInt().coerceIn(0, 100), "جارٍ التصيير: ${fi + 1} / $totalFrames إطار")
                 }
             }
             drainEncoder(true)
@@ -282,8 +327,232 @@ object KaragozRenderer {
             try { muxer.release() } catch (_: Exception) {}
         }
 
-        val finalUri = saveToMovies(context, tempOut, fileName)
-        return RenderResult(finalUri, fileName, width, height, duration.toDouble())
+        val uri = saveToMovies(context, tempOut, fileName)
+        return RenderResult(uri, fileName, width, height, duration.toDouble())
+    }
+
+    private fun findScene(scenes: JSONArray, t: Float): JSONObject? {
+        for (i in 0 until scenes.length()) {
+            val sc = scenes.getJSONObject(i)
+            if (t >= sc.optDouble("start", 0.0) && t < sc.optDouble("end", 999.0)) return sc
+        }
+        return if (scenes.length() > 0) scenes.getJSONObject(scenes.length() - 1) else null
+    }
+
+    private fun drawSceneFrame(
+        c: Canvas, p: Paint, w: Float, h: Float, t: Float, ui: Float,
+        orientation: String, showWires: Boolean,
+        sc: JSONObject?, backgrounds: JSONObject, characters: JSONObject, propsDef: JSONObject,
+        rainDrops: List<Triple<Float, Float, Float>>, embers: List<Triple<Float, Float, Float>>
+    ) {
+        if (sc == null) {
+            c.drawColor(Color.rgb(12, 10, 18))
+            return
+        }
+        val sStart = sc.optDouble("start", 0.0).toFloat()
+        val sEnd = sc.optDouble("end", 10.0).toFloat()
+        val sT = t - sStart
+        val frac = clamp01(sT / max(0.01f, sEnd - sStart))
+        val effects = mutableSetOf<String>()
+        sc.optJSONArray("effects")?.let { for (i in 0 until it.length()) effects.add(it.getString(i)) }
+
+        val bgId = sc.optString("background", "")
+        val bg = backgrounds.optJSONObject(bgId)
+        val skyTop = parseColor(bg?.optString("sky_top"), Color.rgb(12, 15, 22))
+        val skyBot = parseColor(bg?.optString("sky_bottom"), Color.rgb(38, 25, 34))
+        p.style = Paint.Style.FILL
+        p.shader = LinearGradient(0f, 0f, 0f, h, skyTop, skyBot, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
+        p.shader = null
+
+        val groundY = (bg?.optDouble("ground_y", 0.78) ?: 0.78).toFloat() * h
+        val scrollBase = sc.optDouble("scroll_speed", 0.0).toFloat()
+        val shakeX = if ("shake" in effects) sin(t * 42f) * 5f * ui else 0f
+        val shakeY = if ("shake" in effects) cos(t * 38f) * 4f * ui else 0f
+
+        // Parallax background layers
+        bg?.optJSONArray("layers")?.let { layers ->
+            for (li in 0 until layers.length()) {
+                val layer = layers.getJSONObject(li)
+                val spd = layer.optDouble("scroll_speed", 0.0).toFloat() * scrollBase
+                val offX = if (abs(spd) > 0.001f) -((sT * spd * 180f * ui) % w) else 0f
+                val shapes = layer.optJSONArray("shapes") ?: continue
+                val tiles = if (abs(spd) > 0.001f) listOf(0f, w) else listOf(0f)
+                for (tile in tiles) {
+                    for (si in 0 until shapes.length()) {
+                        drawShape(c, p, shapes.getJSONObject(si), offX + tile + shakeX, shakeY, 1f, w, h, true)
+                    }
+                }
+            }
+        }
+
+        // Ground or waves
+        val groundCol = parseColor(bg?.optString("ground_color"), Color.rgb(30, 27, 34))
+        if ("waves" in effects) {
+            for (wi in 0..2) {
+                val path = Path().apply { moveTo(0f, h) }
+                var x = 0f
+                while (x <= w + 40f) {
+                    val wy = groundY + wi * 22f * ui + sin(x * 0.015f + t * (2.2f + wi * 0.5f) + wi) * 9f * ui
+                    path.lineTo(x, wy)
+                    x += 40f
+                }
+                path.lineTo(w, h); path.close()
+                val mul = 0.8f + wi * 0.18f
+                p.style = Paint.Style.FILL
+                p.color = Color.rgb(
+                    (Color.red(groundCol) * mul).toInt().coerceIn(0, 255),
+                    (Color.green(groundCol) * mul).toInt().coerceIn(0, 255),
+                    (Color.blue(groundCol) * mul).toInt().coerceIn(0, 255)
+                )
+                c.drawPath(path, p)
+            }
+        } else {
+            p.style = Paint.Style.FILL
+            p.color = groundCol
+            c.drawRect(0f, groundY + shakeY, w, h, p)
+            p.color = Color.argb(85, 242, 232, 212)
+            p.strokeWidth = max(1f, 2f * ui)
+            c.drawLine(0f, groundY + shakeY, w, groundY + shakeY, p)
+        }
+
+        // Flashlight beam
+        if ("flashlight_beam" in effects) {
+            val beam = Path().apply {
+                moveTo(w * 0.54f, groundY - 92f * ui)
+                lineTo(w + 40f, groundY - 220f * ui)
+                lineTo(w + 40f, groundY + 40f * ui)
+                close()
+            }
+            p.style = Paint.Style.FILL
+            p.color = Color.argb(44, 255, 232, 158)
+            c.drawPath(beam, p)
+        }
+
+        // Actors
+        sc.optJSONArray("actors")?.let { actors ->
+            for (i in 0 until actors.length()) {
+                val act = actors.getJSONObject(i)
+                val cid = act.optString("character")
+                val cdef = characters.optJSONObject(cid) ?: continue
+                val parts = cdef.optJSONObject("parts") ?: continue
+                val ps = cdef.optDouble("scale", 1.0).toFloat() * act.optDouble("scale", 1.0).toFloat() * ui * (if (orientation == "16:9") 0.95f else 0.78f)
+                val phase = act.optDouble("phase", i * 1.3).toFloat()
+                val action = act.optString("action", "idle")
+                val pose = poseForAction(action, t, phase)
+                val kfs = act.optJSONArray("keyframes")
+                val legL = interpKeyframe(kfs, frac, "leg_l", pose[0])
+                val legR = interpKeyframe(kfs, frac, "leg_r", pose[1])
+                val armL = interpKeyframe(kfs, frac, "arm_l", pose[2])
+                val armR = interpKeyframe(kfs, frac, "arm_r", pose[3])
+                val bob = pose[4]
+                val tTilt = pose[5]
+                val hTilt = pose[6]
+
+                val ax = w * 0.5f + lerp(act.optDouble("from_x", 0.0).toFloat(), act.optDouble("to_x", 0.0).toFloat(), frac) * w + shakeX
+                var ay = groundY - 76f * ps + act.optDouble("y_offset", 0.0).toFloat() * ui + shakeY + bob * ps
+                if (action == "boat_rock") ay += sin(t * 2.1f) * 8f * ui
+
+                if (showWires) {
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.color = Color.argb(120, 212, 162, 68)
+                    c.drawLine(ax, 0f, ax, ay - 60f * ps, p)
+                }
+
+                drawShapesArray(c, p, parts.optJSONArray("leg_l"), ax - 10f * ps, ay + 24f * ps, ps, legL)
+                drawShapesArray(c, p, parts.optJSONArray("leg_r"), ax + 10f * ps, ay + 24f * ps, ps, legR)
+                drawShapesArray(c, p, parts.optJSONArray("torso"), ax, ay, ps, -tTilt)
+                drawShapesArray(c, p, parts.optJSONArray("arm_l"), ax - 18f * ps, ay - 14f * ps, ps, armL)
+                drawShapesArray(c, p, parts.optJSONArray("arm_r"), ax + 18f * ps, ay - 14f * ps, ps, armR)
+                val attach = act.optString("attach_prop", "")
+                if (attach.isNotBlank()) {
+                    val pShapes = propsDef.optJSONObject(attach)?.optJSONArray("shapes")
+                    val rad = Math.toRadians((armR + 90f).toDouble())
+                    drawShapesArray(c, p, pShapes, ax + 18f * ps + (cos(rad) * 34f * ps).toFloat(), ay - 14f * ps + (sin(rad) * 34f * ps).toFloat(), ps, armR + 90f)
+                }
+                drawShapesArray(c, p, parts.optJSONArray("head"), ax, ay - 46f * ps, ps, -hTilt)
+                drawBrad(c, p, ax - 14f * ps, ay - 14f * ps, 3.6f * ps)
+                drawBrad(c, p, ax + 14f * ps, ay - 14f * ps, 3.6f * ps)
+                drawBrad(c, p, ax - 9f * ps, ay + 24f * ps, 3.4f * ps)
+                drawBrad(c, p, ax + 9f * ps, ay + 24f * ps, 3.4f * ps)
+            }
+        }
+
+        // Standalone props (cars, boats, etc.)
+        sc.optJSONArray("props")?.let { props ->
+            for (i in 0 until props.length()) {
+                val pr = props.getJSONObject(i)
+                val pShapes = propsDef.optJSONObject(pr.optString("prop"))?.optJSONArray("shapes") ?: continue
+                val ps = pr.optDouble("scale", 1.0).toFloat() * ui
+                val px = w * 0.5f + pr.optDouble("x", 0.0).toFloat() * w + shakeX
+                var py = pr.optDouble("y", 0.74).toFloat() * h + shakeY
+                var rot = 0f
+                when (pr.optString("motion", "none")) {
+                    "drive_bounce" -> py += sin(t * 22f) * 3.5f * ui
+                    "boat_rock" -> { py += sin(t * 2.1f) * 8f * ui; rot = sin(t * 1.9f) * 4.5f }
+                }
+                drawShapesArray(c, p, pShapes, px, py, ps, rot)
+            }
+        }
+
+        // Weather & atmosphere
+        if ("fog" in effects) {
+            p.style = Paint.Style.FILL
+            p.color = Color.argb(32, 155, 165, 150)
+            for (fi in 0..2) {
+                val fx = (((fi * 0.36f - t * (0.04f + fi * 0.01f)) % 1.3f + 1.3f) % 1.3f - 0.15f) * w
+                c.drawOval(fx, groundY - 90f * ui, fx + 420f * ui, groundY + 60f * ui, p)
+            }
+        }
+        if ("rain" in effects) {
+            p.style = Paint.Style.STROKE; p.strokeWidth = max(1f, 1.4f * ui); p.color = Color.argb(125, 195, 215, 235)
+            for ((rx, ry, rsp) in rainDrops) {
+                val px = (((rx - t * 0.12f) % 1f + 1f) % 1f) * w
+                val py = (((ry + t * rsp) % 1f + 1f) % 1f) * h
+                c.drawLine(px, py, px - 6f * ui, py + 20f * ui, p)
+            }
+        }
+        if ("embers" in effects) {
+            p.style = Paint.Style.FILL; p.color = Color.argb(185, 255, 162, 72)
+            for ((ex, ey, esp) in embers) {
+                val px = (((ex + sin(t * 1.8f + ey * 10f) * 0.015f) % 1f + 1f) % 1f) * w
+                val py = (((ey - t * esp) % 1f + 1f) % 1f) * h
+                c.drawCircle(px, py, 3.2f * ui, p)
+            }
+        }
+        if ("lightning" in effects && ((t * 2.2f).toInt() % 9 == 0) && (t % 0.45f < 0.08f)) {
+            p.style = Paint.Style.FILL; p.color = Color.argb(85, 235, 240, 255)
+            c.drawRect(0f, 0f, w, h, p)
+        }
+
+        // Narration subtitle strip
+        val narr = sc.optString("narration", "")
+        if (narr.isNotBlank()) {
+            p.style = Paint.Style.FILL
+            p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            p.textSize = max(13f, 20f * ui)
+            p.textAlign = Paint.Align.CENTER
+            val tw = p.measureText(narr)
+            val bw = min(w - 32f, tw + 44f * ui)
+            val bh = 44f * ui
+            val bx0 = w / 2f - bw / 2f
+            val by0 = h - bh - 22f * ui
+            p.color = Color.argb(235, Color.red(CREAM_EDGE), Color.green(CREAM_EDGE), Color.blue(CREAM_EDGE))
+            c.drawRoundRect(bx0 - 3f, by0 - 3f, bx0 + bw + 3f, by0 + bh + 3f, 12f * ui, 12f * ui, p)
+            p.color = Color.argb(235, 22, 17, 26)
+            c.drawRoundRect(bx0, by0, bx0 + bw, by0 + bh, 10f * ui, 10f * ui, p)
+            p.color = Color.rgb(246, 236, 214)
+            c.drawText(narr, w / 2f, by0 + bh / 2f + 7f * ui, p)
+        }
+
+        // Scene transitions
+        var fade = 0f
+        if (sc.optString("transition_in") == "fade_black" && sT < 0.9f) fade = max(fade, 1f - sT / 0.9f)
+        if (sc.optString("transition_out") == "fade_black" && (sEnd - t) < 0.9f) fade = max(fade, 1f - (sEnd - t) / 0.9f)
+        if (fade > 0.01f) {
+            p.style = Paint.Style.FILL
+            p.color = Color.argb((clamp01(fade) * 255f).toInt(), 8, 6, 12)
+            c.drawRect(0f, 0f, w, h, p)
+        }
     }
 
     private fun saveToMovies(context: Context, tempFile: File, fileName: String): Uri {
@@ -296,10 +565,8 @@ object KaragozRenderer {
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("تعذّر حفظ الفيديو في المعرض")
-            resolver.openOutputStream(uri)?.use { out ->
-                tempFile.inputStream().use { input -> input.copyTo(out) }
-            }
+                ?: throw IllegalStateException("تعذّر حفظ الفيديو")
+            resolver.openOutputStream(uri)?.use { out -> tempFile.inputStream().use { it.copyTo(out) } }
             values.clear()
             values.put(MediaStore.Video.Media.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -312,519 +579,6 @@ object KaragozRenderer {
             tempFile.copyTo(target, overwrite = true)
             tempFile.delete()
             Uri.fromFile(target)
-        }
-    }
-
-    private fun drawBrad(c: Canvas, p: Paint, x: Float, y: Float, r: Float) {
-        p.style = Paint.Style.FILL
-        p.color = GOLD_BRAD
-        c.drawCircle(x, y, r, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = max(1f, r * 0.25f)
-        p.color = BRAD_DARK
-        c.drawCircle(x, y, r, p)
-        p.style = Paint.Style.FILL
-        p.color = GOLD_BRIGHT
-        c.drawCircle(x - r * 0.28f, y - r * 0.28f, r * 0.28f, p)
-    }
-
-    private fun drawLimb(c: Canvas, p: Paint, cx: Float, cy: Float, w: Float, h: Float, angle: Float, fillCol: Int, stripeCol: Int?) {
-        c.save()
-        c.translate(cx, cy)
-        c.rotate(angle)
-        val rad = min(w, h) * 0.5f
-        // Drop shadow
-        p.style = Paint.Style.FILL
-        p.color = Color.argb(110, 8, 4, 14)
-        c.drawRoundRect(-w / 2f + 4f, -h / 2f + 6f, w / 2f + 4f, h / 2f + 6f, rad, rad, p)
-        // Cream border
-        p.color = CREAM_EDGE
-        c.drawRoundRect(-w / 2f - 4f, -h / 2f - 4f, w / 2f + 4f, h / 2f + 4f, rad + 3f, rad + 3f, p)
-        // Paper body
-        p.color = fillCol
-        c.drawRoundRect(-w / 2f, -h / 2f, w / 2f, h / 2f, rad, rad, p)
-        if (stripeCol != null) {
-            p.color = stripeCol
-            p.strokeWidth = max(2f, min(w, h) * 0.14f)
-            c.drawLine(-w * 0.3f, 0f, w * 0.3f, 0f, p)
-        }
-        c.restore()
-    }
-
-    private fun drawStar(c: Canvas, p: Paint, cx: Float, cy: Float, rOut: Float, color: Int, rotDeg: Float) {
-        c.save()
-        c.translate(cx, cy)
-        c.rotate(rotDeg)
-        val pathBorder = Path()
-        val pathFill = Path()
-        val rIn = rOut * 0.45f
-        for (k in 0 until 10) {
-            val ang = k * PI / 5.0 - PI / 2.0
-            val rb = if (k % 2 == 0) rOut * 1.15f else rIn * 1.15f
-            val rf = if (k % 2 == 0) rOut * 0.92f else rIn * 0.92f
-            val xb = (cos(ang) * rb).toFloat()
-            val yb = (sin(ang) * rb).toFloat()
-            val xf = (cos(ang) * rf).toFloat()
-            val yf = (sin(ang) * rf).toFloat()
-            if (k == 0) {
-                pathBorder.moveTo(xb, yb)
-                pathFill.moveTo(xf, yf)
-            } else {
-                pathBorder.lineTo(xb, yb)
-                pathFill.lineTo(xf, yf)
-            }
-        }
-        pathBorder.close()
-        pathFill.close()
-        p.style = Paint.Style.FILL
-        p.color = CREAM_EDGE
-        c.drawPath(pathBorder, p)
-        p.color = color
-        c.drawPath(pathFill, p)
-        c.restore()
-    }
-
-    private fun drawCupcake(c: Canvas, p: Paint, cx: Float, cy: Float, s: Float, goldCol: Int, glowCol: Int, rot: Float) {
-        c.save()
-        c.translate(cx, cy)
-        c.rotate(rot)
-        p.style = Paint.Style.FILL
-        val base = Path().apply {
-            moveTo(-18f * s, 2f * s); lineTo(18f * s, 2f * s); lineTo(13f * s, 30f * s); lineTo(-13f * s, 30f * s); close()
-        }
-        p.color = CREAM_EDGE
-        c.drawPath(base, p)
-        val inner = Path().apply {
-            moveTo(-14f * s, 4f * s); lineTo(14f * s, 4f * s); lineTo(10f * s, 26f * s); lineTo(-10f * s, 26f * s); close()
-        }
-        p.color = goldCol
-        c.drawPath(inner, p)
-        p.color = CREAM_EDGE
-        c.drawOval(-24f * s, -16f * s, 24f * s, 12f * s, p)
-        p.color = Color.rgb(240, 148, 178)
-        c.drawOval(-20f * s, -12f * s, 20f * s, 8f * s, p)
-        p.color = glowCol
-        c.drawRect(-3f * s, -30f * s, 3f * s, -8f * s, p)
-        val flame = Path().apply {
-            moveTo(0f, -44f * s); lineTo(7f * s, -32f * s); lineTo(0f, -26f * s); lineTo(-7f * s, -32f * s); close()
-        }
-        p.color = GOLD_BRIGHT
-        c.drawPath(flame, p)
-        c.restore()
-    }
-
-    private fun drawPuppet(
-        c: Canvas,
-        p: Paint,
-        cfg: PuppetConfig,
-        cx: Float,
-        cy: Float,
-        t: Float,
-        s: Float,
-        dancing: Float,
-        bowing: Float,
-        goldCol: Int,
-        glowCol: Int
-    ) {
-        val bp = t * (PI.toFloat() * 2f) + cfg.phase
-        val bob = (-abs(sin(bp)) * 22f * dancing + bowing * 14f) * s
-        val sway = sin(bp * 0.5f) * 7f * dancing * s
-        val px = cx + sway
-        val py = cy + bob
-
-        val (primary, secondary) = when (cfg.type) {
-            "fox" -> Pair(Color.rgb(206, 102, 58), Color.rgb(158, 70, 38))
-            "rabbit" -> Pair(Color.rgb(216, 206, 226), Color.rgb(228, 158, 168))
-            "cat" -> Pair(Color.rgb(64, 62, 86), Color.rgb(116, 108, 148))
-            else -> Pair(Color.rgb(146, 98, 66), Color.rgb(108, 70, 46))
-        }
-
-        // Hanging marionette wire
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = max(1f, 1.3f * s)
-        p.color = Color.argb(135, Color.red(goldCol), Color.green(goldCol), Color.blue(goldCol))
-        c.drawLine(px, 0f, px, py - 120f * s, p)
-
-        // Tail (for fox / cat)
-        if (cfg.type == "fox" || cfg.type == "cat") {
-            drawLimb(c, p, px - 52f * s, py + 24f * s, 66f * s, 22f * s, -30f + sin(bp) * 24f * dancing, primary, CREAM_PAPER)
-        }
-
-        // Legs
-        drawLimb(c, p, px - 24f * s, py + 68f * s, 28f * s, 54f * s, sin(bp) * 22f * dancing, secondary, primary)
-        drawLimb(c, p, px + 24f * s, py + 68f * s, 28f * s, 54f * s, -sin(bp) * 22f * dancing, secondary, primary)
-
-        // Torso
-        c.save()
-        c.translate(px, py)
-        c.rotate(sin(bp * 0.5f) * 7f * dancing + bowing * 14f)
-        p.style = Paint.Style.FILL
-        p.color = Color.argb(120, 8, 4, 14)
-        c.drawOval(-50f * s + 5f, -56f * s + 8f, 50f * s + 5f, 56f * s + 8f, p)
-        p.color = CREAM_EDGE
-        c.drawOval(-54f * s, -60f * s, 54f * s, 60f * s, p)
-        p.color = primary
-        c.drawOval(-48f * s, -54f * s, 48f * s, 54f * s, p)
-        p.color = if (cfg.type == "bear") Color.rgb(224, 194, 158) else CREAM_PAPER
-        c.drawOval(-28f * s, -22f * s, 28f * s, 40f * s, p)
-        // Gold bowtie
-        val bow = Path().apply {
-            moveTo(0f, -38f * s); lineTo(-18f * s, -47f * s); lineTo(-18f * s, -29f * s); close()
-            moveTo(0f, -38f * s); lineTo(18f * s, -47f * s); lineTo(18f * s, -29f * s); close()
-        }
-        p.color = goldCol
-        c.drawPath(bow, p)
-        p.color = glowCol
-        c.drawCircle(0f, -38f * s, 5f * s, p)
-        // Brass brads on joints
-        drawBrad(c, p, -36f * s, -22f * s, 4.8f * s)
-        drawBrad(c, p, 36f * s, -22f * s, 4.8f * s)
-        drawBrad(c, p, -22f * s, 42f * s, 4.8f * s)
-        drawBrad(c, p, 22f * s, 42f * s, 4.8f * s)
-        c.restore()
-
-        // Arms
-        val lAng = -24f + sin(bp) * 34f * dancing
-        val rAng = 24f - sin(bp) * 34f * dancing - bowing * 32f
-        drawLimb(c, p, px - 58f * s, py - 20f * s, 60f * s, 22f * s, lAng, primary, secondary)
-        drawLimb(c, p, px + 58f * s, py - 20f * s, 60f * s, 22f * s, rAng, primary, secondary)
-
-        if (cfg.prop == "cupcake") {
-            drawCupcake(c, p, px + 92f * s, py - 52f * s - sin(bp) * 18f * dancing * s, s, goldCol, glowCol, sin(bp) * 8f)
-        }
-
-        // Head
-        c.save()
-        c.translate(px, py - 92f * s)
-        c.rotate(sin(bp * 0.5f + 0.4f) * 10f * dancing + bowing * 16f)
-        p.style = Paint.Style.FILL
-        if (cfg.type == "rabbit") {
-            val flop = sin(bp) * 20f * dancing
-            drawLimb(c, p, -18f * s, -54f * s, 22f * s, 68f * s, -12f + flop, primary, secondary)
-            drawLimb(c, p, 18f * s, -54f * s, 22f * s, 68f * s, 12f - flop, primary, secondary)
-        } else if (cfg.type == "bear") {
-            for (ex in listOf(-38f * s, 38f * s)) {
-                p.color = CREAM_EDGE
-                c.drawCircle(ex, -34f * s, 22f * s, p)
-                p.color = primary
-                c.drawCircle(ex, -34f * s, 17f * s, p)
-                p.color = Color.rgb(224, 194, 158)
-                c.drawCircle(ex, -34f * s, 9f * s, p)
-            }
-        } else {
-            val ears = Path().apply {
-                moveTo(-36f * s, -12f * s); lineTo(-40f * s, -58f * s); lineTo(-10f * s, -30f * s); close()
-                moveTo(36f * s, -12f * s); lineTo(40f * s, -58f * s); lineTo(10f * s, -30f * s); close()
-            }
-            p.color = CREAM_EDGE
-            c.drawPath(ears, p)
-            p.color = primary
-            val earsIn = Path().apply {
-                moveTo(-32f * s, -14f * s); lineTo(-36f * s, -50f * s); lineTo(-12f * s, -28f * s); close()
-                moveTo(32f * s, -14f * s); lineTo(36f * s, -50f * s); lineTo(12f * s, -28f * s); close()
-            }
-            c.drawPath(earsIn, p)
-        }
-        p.color = CREAM_EDGE
-        c.drawOval(-48f * s, -42f * s, 48f * s, 42f * s, p)
-        p.color = primary
-        c.drawOval(-42f * s, -36f * s, 42f * s, 36f * s, p)
-
-        // Party hat on bear
-        if (cfg.type == "bear") {
-            val hat = Path().apply {
-                moveTo(-22f * s, -32f * s); lineTo(22f * s, -32f * s); lineTo(0f, -74f * s); close()
-            }
-            p.color = CREAM_EDGE
-            c.drawPath(hat, p)
-            val hatIn = Path().apply {
-                moveTo(-18f * s, -34f * s); lineTo(18f * s, -34f * s); lineTo(0f, -68f * s); close()
-            }
-            p.color = goldCol
-            c.drawPath(hatIn, p)
-            p.color = glowCol
-            c.drawCircle(0f, -74f * s, 6f * s, p)
-        }
-
-        // Face features
-        if (cfg.type == "bear") {
-            p.color = Color.rgb(224, 194, 158)
-            c.drawOval(-22f * s, -4f * s, 22f * s, 26f * s, p)
-        }
-        p.color = Color.rgb(26, 18, 28)
-        for (ex in listOf(-17f * s, 17f * s)) {
-            c.drawCircle(ex, -10f * s, 5.5f * s, p)
-            p.color = Color.WHITE
-            c.drawCircle(ex - 2f * s, -12f * s, 2f * s, p)
-            p.color = Color.rgb(26, 18, 28)
-        }
-        c.drawCircle(0f, 6f * s, 5f * s, p)
-        p.color = Color.rgb(228, 130, 128)
-        c.drawCircle(-28f * s, 8f * s, 6f * s, p)
-        c.drawCircle(28f * s, 8f * s, 6f * s, p)
-        c.restore()
-    }
-
-    private fun drawFrame(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        t: Float,
-        duration: Float,
-        uiScale: Float,
-        puppetScale: Float,
-        bgColor: Int,
-        curtainColor: Int,
-        curtainDark: Int,
-        goldColor: Int,
-        goldDim: Int,
-        glowColor: Int,
-        floorColor: Int,
-        titleText: String,
-        subtitleText: String,
-        bannerText: String,
-        finaleText: String,
-        puppets: List<PuppetConfig>,
-        confetti: List<ConfettiPiece>,
-        paint: Paint,
-        tCurtainStart: Float,
-        tCurtainDur: Float,
-        tSkyStart: Float,
-        tPuppetStart: Float,
-        tDanceStart: Float,
-        tBannerStart: Float,
-        tConfStart: Float,
-        tBowStart: Float,
-        tFinaleStart: Float,
-        tFadeStart: Float
-    ) {
-        // 1. Night sky backdrop with soft center glow
-        paint.style = Paint.Style.FILL
-        paint.color = bgColor
-        canvas.drawRect(0f, 0f, w, h, paint)
-
-        paint.shader = RadialGradient(
-            w * 0.5f, h * 0.45f, max(w, h) * 0.55f,
-            Color.rgb(66, 44, 96), bgColor, Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, w, h, paint)
-        paint.shader = null
-
-        val floorY = h * 0.80f
-
-        // 2. Layered futuristic skyline
-        val buildings = listOf(
-            Triple(0.12f, 0.06f, 0.24f),
-            Triple(0.20f, 0.05f, 0.30f),
-            Triple(0.76f, 0.06f, 0.23f),
-            Triple(0.85f, 0.055f, 0.31f)
-        )
-        for ((fx, bwf, bhf) in buildings) {
-            val bx = w * fx
-            val bw = w * bwf
-            val by = floorY - h * bhf
-            paint.color = Color.argb(40, 246, 237, 218)
-            canvas.drawRect(bx - 3f, by - 3f, bx + bw + 3f, floorY, paint)
-            paint.color = Color.rgb(29, 22, 46)
-            canvas.drawRect(bx, by, bx + bw, floorY, paint)
-            paint.color = Color.argb(120, Color.red(goldColor), Color.green(goldColor), Color.blue(goldColor))
-            var wy = by + h * 0.025f
-            while (wy < floorY - h * 0.03f) {
-                var wx = bx + bw * 0.18f
-                while (wx < bx + bw * 0.80f) {
-                    canvas.drawRect(wx, wy, wx + bw * 0.14f, wy + h * 0.018f, paint)
-                    wx += bw * 0.28f
-                }
-                wy += h * 0.042f
-            }
-        }
-
-        // Layered hills
-        paint.color = Color.rgb(42, 28, 60)
-        canvas.drawOval(w * -0.05f, floorY - h * 0.12f, w * 0.45f, floorY + h * 0.14f, paint)
-        canvas.drawOval(w * 0.55f, floorY - h * 0.13f, w * 1.05f, floorY + h * 0.14f, paint)
-        canvas.drawOval(w * 0.15f, floorY - h * 0.11f, w * 0.85f, floorY + h * 0.12f, paint)
-
-        // Stage floor
-        paint.color = floorColor
-        canvas.drawRect(0f, floorY, w, h, paint)
-        paint.color = goldColor
-        canvas.drawRect(0f, floorY - 3f, w, floorY + 4f, paint)
-        paint.strokeWidth = max(1f, 2f * uiScale)
-        paint.color = Color.argb(120, 96, 66, 88)
-        for (i in -8..8) {
-            canvas.drawLine(w * 0.5f + i * w * 0.04f, floorY + 4f, w * 0.5f + i * w * 0.11f, h, paint)
-        }
-
-        val curtainOpen = easeInOutCubic((t - tCurtainStart) / tCurtainDur)
-        val skyDrop = easeOutBack((t - tSkyStart) / 1.8f)
-        val puppetDrop = easeOutBack((t - tPuppetStart) / 2.0f)
-        val bannerDrop = easeOutBack((t - tBannerStart) / 1.8f)
-        val dancing = if (t >= tDanceStart && t < tBowStart) 1f else if (t >= tBowStart) 0.35f else 0f
-        val bowLen = max(1.2f, duration * 0.10f)
-        val bowing = if (t > tBowStart && t < tBowStart + bowLen) sin(PI.toFloat() * clamp01((t - tBowStart) / bowLen)) else 0f
-
-        // 3. Hanging crescent moon & stars
-        if (t >= tSkyStart) {
-            val mx = w * 0.18f
-            val my = lerp(-h * 0.12f, h * 0.18f, skyDrop) + sin(t * 1.1f) * 6f * uiScale
-            paint.style = Paint.Style.STROKE
-            paint.color = Color.argb(135, Color.red(goldColor), Color.green(goldColor), Color.blue(goldColor))
-            paint.strokeWidth = max(1f, uiScale)
-            canvas.drawLine(mx, 0f, mx, my - 20f * uiScale, paint)
-            paint.style = Paint.Style.FILL
-            paint.color = GOLD_BRIGHT
-            canvas.drawCircle(mx, my, 32f * uiScale, paint)
-            paint.color = Color.rgb(38, 28, 62)
-            canvas.drawCircle(mx + 14f * uiScale, my - 8f * uiScale, 28f * uiScale, paint)
-
-            drawStar(canvas, paint, w * 0.31f, lerp(-h * 0.08f, h * 0.24f, skyDrop) + sin(t * 1.5f) * 7f * uiScale, 18f * uiScale, glowColor, sin(t * 1.5f) * 14f)
-            drawStar(canvas, paint, w * 0.74f, lerp(-h * 0.08f, h * 0.21f, skyDrop) + sin(t * 1.2f) * 8f * uiScale, 25f * uiScale, GOLD_BRIGHT, sin(t * 1.2f) * 14f)
-            drawStar(canvas, paint, w * 0.85f, lerp(-h * 0.08f, h * 0.28f, skyDrop) + sin(t * 1.7f) * 7f * uiScale, 16f * uiScale, glowColor, sin(t * 1.7f) * 14f)
-        }
-
-        // 4. Jointed Karagoz animal puppets
-        if (t >= tPuppetStart) {
-            for (pu in puppets) {
-                val px = w * 0.5f + pu.xRel * w
-                val py = lerp(-h * 0.26f, h * pu.yRel, puppetDrop)
-                drawPuppet(canvas, paint, pu, px, py, t, puppetScale, dancing, bowing, goldColor, glowColor)
-            }
-        }
-
-        // 5. Hanging banner
-        if (t >= tBannerStart) {
-            val by = lerp(-h * 0.16f, h * 0.16f, bannerDrop)
-            val bw = min(w * 0.78f, 560f * uiScale)
-            val bh = 88f * uiScale
-            paint.style = Paint.Style.STROKE
-            paint.color = Color.argb(135, Color.red(goldColor), Color.green(goldColor), Color.blue(goldColor))
-            paint.strokeWidth = max(1f, uiScale)
-            canvas.drawLine(w * 0.5f - bw * 0.42f, 0f, w * 0.5f - bw * 0.42f, by - bh * 0.25f, paint)
-            canvas.drawLine(w * 0.5f + bw * 0.42f, 0f, w * 0.5f + bw * 0.42f, by - bh * 0.25f, paint)
-
-            canvas.save()
-            canvas.translate(w * 0.5f, by)
-            canvas.rotate(sin(t * 1.4f) * 2.8f)
-            paint.style = Paint.Style.FILL
-            paint.color = CREAM_EDGE
-            canvas.drawRoundRect(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f, 14f * uiScale, 14f * uiScale, paint)
-            paint.color = Color.rgb(28, 19, 42)
-            canvas.drawRoundRect(-bw / 2f + 5f, -bh / 2f + 5f, bw / 2f - 5f, bh / 2f - 5f, 10f * uiScale, 10f * uiScale, paint)
-            paint.style = Paint.Style.STROKE
-            paint.color = goldColor
-            paint.strokeWidth = max(1f, 2f * uiScale)
-            canvas.drawRoundRect(-bw / 2f + 10f, -bh / 2f + 10f, bw / 2f - 10f, bh / 2f - 10f, 8f * uiScale, 8f * uiScale, paint)
-
-            paint.style = Paint.Style.FILL
-            paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            paint.textSize = max(10f, 13f * uiScale)
-            paint.color = glowColor
-            canvas.drawText(titleText, 0f, -bh * 0.12f, paint)
-
-            paint.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            paint.textSize = max(16f, 28f * uiScale)
-            paint.color = GOLD_BRIGHT
-            canvas.drawText(bannerText, 0f, bh * 0.24f, paint)
-            drawBrad(canvas, paint, -bw / 2f + 22f * uiScale, -bh / 2f + 20f * uiScale, 4f * uiScale)
-            drawBrad(canvas, paint, bw / 2f - 22f * uiScale, -bh / 2f + 20f * uiScale, 4f * uiScale)
-            canvas.restore()
-        }
-
-        // 6. Confetti
-        if (t >= tConfStart) {
-            val ca = (clamp01((t - tConfStart) / 1.4f) * 215f).toInt()
-            paint.style = Paint.Style.FILL
-            for (cf in confetti) {
-                val cx = (((cf.x + cf.vx * t) % 1f + 1f) % 1f) * w + sin(t * 2f + cf.phase) * 10f * uiScale
-                val cy = (((cf.y + cf.vy * t) % 1f + 1f) % 1f) * h
-                paint.color = Color.argb(ca, Color.red(cf.color), Color.green(cf.color), Color.blue(cf.color))
-                canvas.drawRect(cx - cf.size / 2f, cy - cf.size / 3f, cx + cf.size / 2f, cy + cf.size / 3f, paint)
-            }
-        }
-
-        // 7. Finale ribbon
-        if (t >= tFinaleStart) {
-            val fa = easeInOutCubic((t - tFinaleStart) / 1.0f)
-            val ry = lerp(h + 40f, h - 52f * uiScale, fa)
-            val rw = min(w * 0.72f, 400f * uiScale)
-            val rh = 22f * uiScale
-            paint.style = Paint.Style.FILL
-            paint.color = CREAM_EDGE
-            canvas.drawRoundRect(w / 2f - rw / 2f, ry - rh, w / 2f + rw / 2f, ry + rh, 12f * uiScale, 12f * uiScale, paint)
-            paint.color = curtainDark
-            canvas.drawRoundRect(w / 2f - rw / 2f + 4f, ry - rh + 4f, w / 2f + rw / 2f - 4f, ry + rh - 4f, 9f * uiScale, 9f * uiScale, paint)
-            paint.style = Paint.Style.STROKE
-            paint.color = goldColor
-            paint.strokeWidth = max(1f, 2f * uiScale)
-            canvas.drawRoundRect(w / 2f - rw / 2f + 4f, ry - rh + 4f, w / 2f + rw / 2f - 4f, ry + rh - 4f, 9f * uiScale, 9f * uiScale, paint)
-            paint.style = Paint.Style.FILL
-            paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            paint.textSize = max(12f, 18f * uiScale)
-            paint.color = GOLD_BRIGHT
-            canvas.drawText(finaleText, w / 2f, ry + 6f * uiScale, paint)
-        }
-
-        // 8. Parting scalloped theater curtains
-        val cw = lerp(w * 0.54f, w * 0.085f, curtainOpen)
-        paint.style = Paint.Style.FILL
-        paint.color = goldDim
-        canvas.drawRect(0f, 0f, cw + 4f, h, paint)
-        canvas.drawRect(w - cw - 4f, 0f, w, h, paint)
-        paint.color = curtainColor
-        canvas.drawRect(0f, 0f, cw, h, paint)
-        canvas.drawRect(w - cw, 0f, w, h, paint)
-        paint.color = curtainDark
-        paint.strokeWidth = max(2f, 4f * uiScale)
-        val fold = max(18f, 36f * uiScale)
-        var fx = fold * 0.5f
-        while (fx < cw) {
-            canvas.drawLine(fx, 0f, fx, h, paint)
-            canvas.drawLine(w - cw + fx, 0f, w - cw + fx, h, paint)
-            fx += fold
-        }
-        val valH = max(22f, 34f * uiScale)
-        canvas.drawRect(0f, 0f, w, valH, paint)
-        val scW = max(44f, 70f * uiScale)
-        var sx = 0f
-        while (sx <= w + scW) {
-            paint.color = goldColor
-            canvas.drawArc(sx - scW / 2f, 4f, sx + scW / 2f, valH * 1.6f, 0f, 180f, true, paint)
-            paint.color = curtainColor
-            canvas.drawArc(sx - scW / 2f + 4f, 0f, sx + scW / 2f - 4f, valH * 1.44f, 0f, 180f, true, paint)
-            sx += scW
-        }
-
-        // 9. Intro marquee plaque
-        if (t < tCurtainStart + tCurtainDur * 0.65f) {
-            val ta = clamp01(t / 0.5f) * if (t > tCurtainStart + 0.5f) 1f - easeInOutCubic((t - (tCurtainStart + 0.5f)) / 0.7f) else 1f
-            val alpha = (ta * 255f).toInt().coerceIn(0, 255)
-            val pw = min(w * 0.86f, 580f * uiScale)
-            val ph = 128f * uiScale
-            paint.color = Color.argb(alpha, Color.red(CREAM_EDGE), Color.green(CREAM_EDGE), Color.blue(CREAM_EDGE))
-            canvas.drawRoundRect(w / 2f - pw / 2f, h / 2f - ph / 2f, w / 2f + pw / 2f, h / 2f + ph / 2f, 16f * uiScale, 16f * uiScale, paint)
-            paint.color = Color.argb(alpha, 28, 19, 42)
-            canvas.drawRoundRect(w / 2f - pw / 2f + 8f, h / 2f - ph / 2f + 8f, w / 2f + pw / 2f - 8f, h / 2f + ph / 2f - 8f, 12f * uiScale, 12f * uiScale, paint)
-            paint.style = Paint.Style.FILL
-            paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            paint.textSize = max(14f, 26f * uiScale)
-            paint.color = Color.argb(alpha, Color.red(GOLD_BRIGHT), Color.green(GOLD_BRIGHT), Color.blue(GOLD_BRIGHT))
-            canvas.drawText(titleText, w / 2f, h / 2f - 8f * uiScale, paint)
-            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            paint.textSize = max(10f, 13f * uiScale)
-            paint.color = Color.argb(alpha, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor))
-            canvas.drawText(subtitleText, w / 2f, h / 2f + 26f * uiScale, paint)
-        }
-
-        // 10. Fade out
-        if (t > tFadeStart) {
-            val dim = easeInOutCubic((t - tFadeStart) / max(0.4f, duration - tFadeStart))
-            paint.style = Paint.Style.FILL
-            paint.color = Color.argb((dim * 255f).toInt(), 8, 5, 14)
-            canvas.drawRect(0f, 0f, w, h, paint)
         }
     }
 }

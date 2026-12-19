@@ -1,5 +1,5 @@
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "app": "StoryLoom",
   "package": "com.storyloom.studio",
   "styles": [
@@ -7,10 +7,10 @@
       "id": "karagoz-paper-puppets",
       "name": "أسلوب عرائس الكراكوز المورّق",
       "name_en": "Karagoz Paper Puppets",
-      "version": "1.0.0",
-      "description": "مسرح دمى ورقية مفصلية بأسلوب الكولاج مع دبابيس نحاسية وأسلاك معلّقة وموسيقى مدمجة.",
-      "file": "style_packs/karagoz-paper-puppets-v1.zip",
-      "sha256": "4a6179574484f6597305dad864447efd4f7b129e0c50e6f08f83d6655f7bbd45",
+      "version": "2.0.0",
+      "description": "محرك قصص مرن بأسلوب الكولاج الورقي والدمى المفصلية: يدعم أي نوع قصة (رعب، مغامرة، دراما، كوميديا، تاريخ) داخل ملف story_v2.json واحد مع خلفيات متحركة، شخصيات مخصصة، مركبات وعناصر، مؤثرات جوية وانتقالات.",
+      "file": "style_packs/karagoz-paper-puppets-v2.zip",
+      "sha256": "d6d6c22dda66ec5385532f6fc9bd4891d80450fecbf5724a183ff10a76eade6a",
       "min_app_version": "1.0.0",
       "preview_video": "previews/karagoz-paper-puppets.mp4",
       "enabled": true
