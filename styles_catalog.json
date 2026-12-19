@@ -1,0 +1,44 @@
+{
+  "catalog_version": 1,
+  "app": "StoryLoom",
+  "app_updates": {
+    "android": {
+      "latest": "2.1.0",
+      "min_supported": "1.0.0",
+      "url": "https://github.com/kassousyounes70-bit/StoryLoom/releases",
+      "notes": "إضافة Storybook Pencil ونظام المفاصل الهرمي RigEngine ومختار الأصوات."
+    },
+    "windows": {
+      "latest": "2.1.0",
+      "min_supported": "1.0.0",
+      "url": "https://github.com/kassousyounes70-bit/StoryLoom/releases",
+      "notes": "إضافة العربية RTL ودمج الأصوات المتعددة ونظام المفاصل الهرمي rig_engine."
+    }
+  },
+  "styles": [
+    {
+      "id": "karagoz-paper-puppets",
+      "name": "أسلوب عرائس الكراكوز المورّق",
+      "name_en": "Karagoz Paper Puppets",
+      "version": "2.1.0",
+      "description": "دمى ورقية مفصلية بأسلوب الكولاج مع دبابيس نحاسية، خلفيات متحركة، كتابة عربية، أصوات متعددة ومفاصل هرمية.",
+      "file": "style_packs/karagoz-paper-puppets-v2.zip",
+      "sha256": "4e0fc1041160e16ec2be3c3fc58fb725f37eb012c415ebb2bb080f8fe093ec60",
+      "min_app_version": "1.0.0",
+      "preview_video": "previews/karagoz-paper-puppets.mp4",
+      "enabled": true
+    },
+    {
+      "id": "storybook-pencil",
+      "name": "Storybook Pencil",
+      "name_en": "Storybook Pencil & Watercolour",
+      "version": "1.0.0",
+      "description": "رسم يدوي بقلم الرصاص مع مسحات ألوان مائية شفافة، ورق دافئ محبّب، اهتزاز خطوط حيّ (Line Boil)، كتابة عربية ومفاصل هرمية.",
+      "file": "style_packs/storybook-pencil-v1.zip",
+      "sha256": "bcb04456ee12915157dfdac9054e320d11d467b2ed7cc4cdd85e1e9a1d455f46",
+      "min_app_version": "2.1.0",
+      "preview_video": "previews/storybook-pencil.mp4",
+      "enabled": true
+    }
+  ]
+}
