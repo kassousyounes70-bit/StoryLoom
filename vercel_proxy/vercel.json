@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "rewrites": [
+    { "source": "/api/catalog", "destination": "/api/catalog.js" },
+    { "source": "/api/style", "destination": "/api/style.js" },
+    { "source": "/api/preview", "destination": "/api/preview.js" }
+  ]
+}
