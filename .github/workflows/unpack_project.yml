@@ -18,7 +18,7 @@ jobs:
 
       - name: Unzip project files into repo root
         run: |
-          if [ -f "StoryLoom_Starter_Repo.zip" ]; then
+          if [ -f "StoryLoom_v2_Update.zip" ]; then
             unzip -o "StoryLoom_v2_Update.zip" -x ".github/workflows/*" -d .
             rm "StoryLoom_v2_Update.zip"
           else
