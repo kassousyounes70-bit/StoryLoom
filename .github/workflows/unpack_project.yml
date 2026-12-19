@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "StoryLoom_Starter_Repo.zip"
+      - "StoryLoom_v2_Update.zip"
 
 permissions:
   contents: write
