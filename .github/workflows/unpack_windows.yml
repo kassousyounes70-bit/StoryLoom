@@ -1,0 +1,28 @@
+name: Unpack Windows App Folder
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract StoryLoom_Windows_v2.zip into windows_app/
+        run: |
+          rm -rf windows_app
+          mkdir -p windows_app
+          unzip -o StoryLoom_Windows_v2.zip -d windows_app -x ".github/*"
+
+      - name: Commit windows_app folder
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add windows_app
+          git diff --cached --quiet || git commit -m "Extract StoryLoom Windows app into windows_app/"
+          git push
