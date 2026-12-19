@@ -31,6 +31,7 @@ jobs:
             --add-data "audio_synth.py;." `
             --add-data "audio_mixer.py;." `
             --add-data "text_shaper.py;." `
+            --add-data "rig_engine.py;." `
             StoryLoom_Desktop.py
 
       - name: Download and include ffmpeg.exe
