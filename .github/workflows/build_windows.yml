@@ -35,8 +35,18 @@ jobs:
             --add-data "audio_synth.py;." `
             StoryLoom_Desktop.py
 
-      - name: Upload EXE artifact
+      - name: Download and include ffmpeg.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "release_bundle" | Out-Null
+          Copy-Item "windows_build/dist/StoryLoom.exe" "release_bundle/StoryLoom.exe"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_tmp" -Force
+          $ff = Get-ChildItem -Path "ffmpeg_tmp" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          Copy-Item $ff.FullName "release_bundle/ffmpeg.exe"
+
+      - name: Upload StoryLoom + FFmpeg bundle
         uses: actions/upload-artifact@v4
         with:
           name: StoryLoom-Windows-EXE
-          path: windows_build/dist/StoryLoom.exe
+          path: release_bundle/
