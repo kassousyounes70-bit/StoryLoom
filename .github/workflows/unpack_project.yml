@@ -1,35 +1,26 @@
-name: Unpack StoryLoom Project
+name: Unpack Android v2.1 Update
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "StoryLoom_v2_Update.zip"
 
 permissions:
   contents: write
 
 jobs:
-  unpack_project:
+  unpack:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip project files into repo root
+      - name: Extract StoryLoom_Android_v2_1_Update.zip
         run: |
-          if [ -f "StoryLoom_v2_Update.zip" ]; then
-            unzip -o "StoryLoom_v2_Update.zip" -x ".github/workflows/*" -d .
-            rm "StoryLoom_v2_Update.zip"
-          else
-            echo "StoryLoom_v2_Update.zip not found"
-            exit 1
-          fi
+          unzip -o StoryLoom_Android_v2_1_Update.zip -x ".github/*"
 
-      - name: Commit extracted project files
+      - name: Commit updated Android files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Extract StoryLoom starter project" || echo "Nothing to commit"
+          git add styles_manifest.json style_packs app
+          git diff --cached --quiet || git commit -m "Apply StoryLoom Android v2.1 update"
           git push
