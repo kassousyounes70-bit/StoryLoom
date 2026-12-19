@@ -19,7 +19,7 @@ jobs:
       - name: Unzip project files into repo root
         run: |
           if [ -f "StoryLoom_Starter_Repo.zip" ]; then
-            unzip -o "StoryLoom_Starter_Repo.zip" -d .
+            unzip -o "StoryLoom_Starter_Repo.zip" -x ".github/workflows/*" -d .
             rm "StoryLoom_Starter_Repo.zip"
           else
             echo "StoryLoom_Starter_Repo.zip not found"
