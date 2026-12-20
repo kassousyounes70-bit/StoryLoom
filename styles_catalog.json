@@ -44,10 +44,10 @@
       "id": "whiteboard-marker",
       "name": "قلم السبورة البيضاء",
       "name_en": "Whiteboard Marker Explainer & Story",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "description": "حزمة إضافة قابلة للتحميل (engine.py + engine.js): يد ترسم المخططات والنصوص العربية (RTL) والخلفيات المتحركة وتمسح السبورة للانتقال بين المشاهد، دون تحديث التطبيق.",
       "file": "style_packs/whiteboard-marker-v1.zip",
-      "sha256": "9d9cbf432a52fec744e7778b50674d721e51f3fe7d115d1146d8bfd120da1676",
+      "sha256": "0c9bdfd1500b5e84a7eee977dea4823d70eef4822efc54c44e962dc871c81c55",
       "min_app_version": "2.1.0",
       "preview_video": "previews/whiteboard-marker.mp4",
       "enabled": true
