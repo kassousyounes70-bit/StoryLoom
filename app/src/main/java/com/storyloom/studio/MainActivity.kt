@@ -824,8 +824,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         enabled = selectedAudioNames.isNotEmpty(),
                         onClick = {
-                            clipboard.setText(AnnotatedString(selectedAudioNames.joinToString("
-")))
+                            clipboard.setText(AnnotatedString(selectedAudioNames.joinToString("\n")))
                             status = "تم نسخ أسماء ملفات الصوت"
                         }
                     ) { Text("نسخ الأسماء", color = GoldAccent) }
