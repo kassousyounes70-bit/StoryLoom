@@ -159,6 +159,8 @@ fun StoryLoomApp() {
     val context = LocalContext.current
     val styles = remember { ManifestLoader.load(context) }
     var selected by remember { mutableStateOf<StylePack?>(null) }
+    var selectedPlugin by remember { mutableStateOf<PluginManager.PluginInfo?>(null) }
+    var installedPlugins by remember { mutableStateOf(PluginManager.listInstalledPlugins(context)) }
     var onlineStatus by remember { mutableStateOf("جارٍ التحقق من Vercel...") }
     var appUpdate by remember { mutableStateOf<CatalogClient.AppUpdateInfo?>(null) }
     var remoteStyles by remember { mutableStateOf<List<CatalogClient.RemoteStyle>>(emptyList()) }
@@ -184,16 +186,22 @@ fun StoryLoomApp() {
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = ObsidianBg) {
-        if (selected == null) {
-            GalleryScreen(
+        when {
+            selectedPlugin != null -> PluginDetailScreen(
+                plugin = selectedPlugin!!,
+                onBack = { selectedPlugin = null }
+            )
+            selected != null -> StyleDetailScreen(style = selected!!, onBack = { selected = null })
+            else -> GalleryScreen(
                 styles = styles,
+                installedPlugins = installedPlugins,
                 remoteStyles = remoteStyles,
                 onlineStatus = onlineStatus,
                 appUpdate = appUpdate,
-                onSelect = { selected = it }
+                onSelect = { selected = it },
+                onSelectPlugin = { selectedPlugin = it },
+                onPluginsChanged = { installedPlugins = PluginManager.listInstalledPlugins(context) }
             )
-        } else {
-            StyleDetailScreen(style = selected!!, onBack = { selected = null })
         }
     }
 }
@@ -201,13 +209,23 @@ fun StoryLoomApp() {
 @Composable
 fun GalleryScreen(
     styles: List<StylePack>,
+    installedPlugins: List<PluginManager.PluginInfo> = emptyList(),
     remoteStyles: List<CatalogClient.RemoteStyle> = emptyList(),
     onlineStatus: String = "",
     appUpdate: CatalogClient.AppUpdateInfo? = null,
-    onSelect: (StylePack) -> Unit
+    onSelect: (StylePack) -> Unit,
+    onSelectPlugin: (PluginManager.PluginInfo) -> Unit = {},
+    onPluginsChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var dlMsg by remember { mutableStateOf<String?>(null) }
+    var downloadingId by remember { mutableStateOf<String?>(null) }
+    val knownIds = remember(styles, installedPlugins) {
+        (styles.map { it.id } + installedPlugins.map { it.id }).toSet()
+    }
+    val downloadableStyles = remember(remoteStyles, knownIds) {
+        remoteStyles.filter { it.id !in knownIds }
+    }
 
     Column(
         modifier = Modifier
@@ -248,22 +266,110 @@ fun GalleryScreen(
             Text(dlMsg!!, color = OkGreen, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         }
 
-        if (styles.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CardBg),
-                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.4f))
-            ) {
-                Text(
-                    text = "لم يتم العثور على حزم أساليب مدمجة. تأكد من تشغيل unpack_styles.py.",
-                    color = CreamText,
-                    modifier = Modifier.padding(16.dp)
-                )
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(styles) { style ->
+                val accent = when (style.id) { "storybook-pencil" -> CyanGlow; else -> GoldAccent }
+                StyleCard(style = style, accent = accent, onClick = { onSelect(style) })
             }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(styles) { style ->
-                    val accent = when (style.id) { "storybook-pencil" -> CyanGlow; "whiteboard-marker" -> Color(0xFF2563EB); else -> GoldAccent }
-                    StyleCard(style = style, accent = accent, onClick = { onSelect(style) })
+            items(installedPlugins) { plugin ->
+                val accent = try { Color(android.graphics.Color.parseColor(plugin.accentHex)) } catch (_: Exception) { Color(0xFF2563EB) }
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { onSelectPlugin(plugin) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = CardBg),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.8f))
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = plugin.name, color = accent, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Surface(color = OkGreen.copy(alpha = 0.16f), shape = RoundedCornerShape(20.dp)) {
+                                Text("إضافة · v${plugin.version}", color = OkGreen, fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                        }
+                        if (plugin.description.isNotBlank()) {
+                            Text(text = plugin.description, color = CreamText.copy(alpha = 0.88f), fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                }
+            }
+            if (downloadableStyles.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "أساليب متاحة للتحميل (Vercel)",
+                        color = GoldAccent,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                items(downloadableStyles) { rs ->
+                    val isBusy = downloadingId == rs.id
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = CardBg.copy(alpha = 0.85f)),
+                        border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.6f))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(rs.name, color = CreamText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Surface(color = Color(0xFF2563EB).copy(alpha = 0.18f), shape = RoundedCornerShape(20.dp)) {
+                                    Text("v${rs.version}", color = CyanGlow, fontSize = 11.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                }
+                            }
+                            if (rs.description.isNotBlank()) {
+                                Text(rs.description, color = MutedText, fontSize = 13.sp,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    enabled = !isBusy,
+                                    onClick = {
+                                        downloadingId = rs.id
+                                        dlMsg = "جارٍ تحميل ${rs.name}..."
+                                        thread(name = "style-dl-${rs.id}") {
+                                            try {
+                                                CatalogClient.downloadAndInstallStyle(context, rs)
+                                                (context as? ComponentActivity)?.runOnUiThread {
+                                                    downloadingId = null
+                                                    dlMsg = "تم تحميل ${rs.name} بنجاح!"
+                                                    onPluginsChanged()
+                                                }
+                                            } catch (e: Exception) {
+                                                (context as? ComponentActivity)?.runOnUiThread {
+                                                    downloadingId = null
+                                                    dlMsg = "فشل التحميل: ${e.message ?: "خطأ"}"
+                                                }
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                                ) {
+                                    Text(if (isBusy) "جارٍ التحميل..." else "تحميل الأسلوب", color = Color.White)
+                                }
+                                if (rs.previewUrl.isNotBlank()) {
+                                    OutlinedButton(onClick = {
+                                        try {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rs.previewUrl)))
+                                        } catch (_: Exception) {}
+                                    }) {
+                                        Text("معاينة", color = CyanGlow)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -561,5 +667,61 @@ fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+
+@Composable
+fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val accent = try { Color(android.graphics.Color.parseColor(plugin.accentHex)) } catch (_: Exception) { Color(0xFF2563EB) }
+    var status by remember { mutableStateOf("جاهز لتوليد الفيديو من ملف story_v2.json") }
+    var isRendering by remember { mutableStateOf(false) }
+    var customJson by remember {
+        mutableStateOf(
+            try {
+                java.io.File(plugin.dir, plugin.sampleFile).takeIf { it.exists() }?.readText(Charsets.UTF_8) ?: ""
+            } catch (_: Exception) { "" }
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(ObsidianBg).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        TextButton(onClick = onBack) { Text("← رجوع للمعرض", color = GoldAccent) }
+        Text(plugin.name, color = accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("إضافة مستقلة · v${plugin.version}", color = OkGreen, fontSize = 12.sp)
+        Text(plugin.description, color = CreamText, fontSize = 13.sp)
+        Text(status, color = MutedText, fontSize = 13.sp)
+        Button(
+            enabled = !isRendering && customJson.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                isRendering = true
+                status = "جارٍ التوليد عبر WebView Canvas..."
+                thread(name = "plugin-render") {
+                    try {
+                        val res = PluginWebViewRenderer.render(context, plugin, customJson) { pct, lbl ->
+                            (context as? ComponentActivity)?.runOnUiThread {
+                                status = "$lbl ($pct%)"
+                            }
+                        }
+                        (context as? ComponentActivity)?.runOnUiThread {
+                            isRendering = false
+                            status = "تم حفظ الفيديو: ${res.fileName}"
+                        }
+                    } catch (e: Exception) {
+                        (context as? ComponentActivity)?.runOnUiThread {
+                            isRendering = false
+                            status = "خطأ أثناء التوليد: ${e.message ?: "خطأ"}"
+                        }
+                    }
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = accent)
+        ) {
+            Text(if (isRendering) "جارٍ التوليد..." else "توليد فيديو تجريبي (MP4)", color = Color.White)
+        }
     }
 }
