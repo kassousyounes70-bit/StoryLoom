@@ -208,6 +208,6 @@ object PluginWebViewRenderer {
             uri
         } else Uri.fromFile(outFile)
 
-        return KaragozRenderer.RenderResult(savedUri, outFile.absolutePath, duration, w, h)
+        return KaragozRenderer.RenderResult(savedUri, outFile.name, w, h, duration)
     }
 }
