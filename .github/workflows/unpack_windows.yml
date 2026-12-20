@@ -13,11 +13,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract StoryLoom_Windows_v2.zip into windows_app/
+      - name: Extract StoryLoom_Windows_Plugin_v2_3.zip into windows_app/
         run: |
           rm -rf windows_app
           mkdir -p windows_app
-          unzip -o StoryLoom_Windows_v2.zip -d windows_app -x ".github/*"
+          unzip -o StoryLoom_Windows_Plugin_v2_3.zip -d windows_app -x ".github/*"
 
       - name: Commit windows_app folder
         run: |
