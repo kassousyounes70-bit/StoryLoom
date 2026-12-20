@@ -262,7 +262,7 @@ fun GalleryScreen(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(styles) { style ->
-                    val accent = if (style.id == "storybook-pencil") CyanGlow else GoldAccent
+                    val accent = when (style.id) { "storybook-pencil" -> CyanGlow; "whiteboard-marker" -> Color(0xFF2563EB); else -> GoldAccent }
                     StyleCard(style = style, accent = accent, onClick = { onSelect(style) })
                 }
             }
@@ -304,7 +304,7 @@ fun StyleCard(style: StylePack, accent: Color, onClick: () -> Unit) {
 fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
     val context = LocalContext.current
     val scroll = rememberScrollState()
-    val accent = if (style.id == "storybook-pencil") CyanGlow else GoldAccent
+    val accent = when (style.id) { "storybook-pencil" -> CyanGlow; "whiteboard-marker" -> Color(0xFF2563EB); else -> GoldAccent }
 
     var jsonInput by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -508,10 +508,11 @@ fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
                                 val cb: (Int, String) -> Unit = { pct, lbl ->
                                     (context as? ComponentActivity)?.runOnUiThread { progressPct = pct; progressLabel = lbl }
                                 }
-                                val result = if (sid == "storybook-pencil") {
-                                    StorybookPencilRenderer.render(context, patchedJson, cb)
-                                } else {
-                                    KaragozRenderer.render(context, patchedJson, cb)
+                                val pluginInfo = PluginManager.getPlugin(context, sid)
+                                val result = when {
+                                    pluginInfo != null -> PluginWebViewRenderer.render(context, pluginInfo, patchedJson, cb)
+                                    sid == "storybook-pencil" -> StorybookPencilRenderer.render(context, patchedJson, cb)
+                                    else -> KaragozRenderer.render(context, patchedJson, cb)
                                 }
                                 (context as? ComponentActivity)?.runOnUiThread {
                                     isRendering = false; progressPct = 100; lastResult = result; isError = false
