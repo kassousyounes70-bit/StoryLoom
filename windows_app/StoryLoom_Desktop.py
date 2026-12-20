@@ -32,6 +32,7 @@ from storybook_pencil_engine import render_storybook_pencil  # noqa: E402
 import audio_mixer  # noqa: E402
 import text_shaper  # noqa: E402
 import rig_engine  # noqa: E402
+import plugin_loader  # noqa: E402
 import catalog_client  # noqa: E402
 import webbrowser
 
@@ -69,6 +70,15 @@ STYLES = [
         "renderer": render_storybook_pencil,
     },
 ]
+
+def _refresh_plugin_styles():
+    base_ids = {"karagoz-paper-puppets", "storybook-pencil"}
+    STYLES[:] = [s for s in STYLES if s.get("id") in base_ids]
+    for p in plugin_loader.discover_plugins(os.path.join(APP_DIR, "styles"), skip_ids=base_ids):
+        STYLES.append(p)
+
+_refresh_plugin_styles()
+
 
 
 def read_resource(rel_path):
