@@ -15,14 +15,14 @@ jobs:
 
       - name: Verify zip exists
         run: |
-          if [ ! -f "StoryLoom_Android_v2_2_Update.zip" ]; then
-            echo "Error: StoryLoom_Android_v2_2_Update.zip not found in repo root"
+          if [ ! -f "StoryLoom_Android_Plugin_v2_3.zip" ]; then
+            echo "Error: StoryLoom_Android_Plugin_v2_3.zip not found in repo root"
             exit 1
           fi
 
       - name: Unpack update files
         run: |
-          unzip -o StoryLoom_Android_v2_2_Update.zip
+          unzip -o StoryLoom_Android_Plugin_v2_3.zip
 
       - name: Commit and push unpacked files
         run: |
