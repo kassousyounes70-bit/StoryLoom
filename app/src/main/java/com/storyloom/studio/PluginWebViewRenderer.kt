@@ -81,9 +81,11 @@ object PluginWebViewRenderer {
         val html = """
             <!DOCTYPE html>
             <html dir="rtl" lang="ar">
-            <head><meta charset="utf-8"><style>
-              html, body { margin:0; padding:0; overflow:hidden; background:#ffffff; }
-              canvas { display:block; width:${w}px; height:${h}px; }
+            <head><meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+              <style>
+              html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#ffffff; }
+              canvas { display:block; width:100vw; height:100vh; }
             </style></head>
             <body><canvas id="c" width="${w}" height="${h}"></canvas>
             <script>$engineJs</script>
@@ -103,6 +105,10 @@ object PluginWebViewRenderer {
             val wv = WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = true
+                settings.useWideViewPort = false
+                settings.loadWithOverviewMode = false
+                settings.textZoom = 100
+                setInitialScale(100)
                 setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
@@ -179,6 +185,8 @@ object PluginWebViewRenderer {
             val t = fi.toDouble() / fps
             evalJsSync(wv, "window.__slRenderAt($t);")
             runOnMainSync {
+                wv.scrollTo(0, 0)
+                wv.invalidate()
                 wv.draw(bCanvas)
             }
             val sc = surface.lockCanvas(null)

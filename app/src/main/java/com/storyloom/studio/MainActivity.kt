@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
@@ -675,41 +677,258 @@ fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
 fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
     val context = LocalContext.current
     val accent = try { Color(android.graphics.Color.parseColor(plugin.accentHex)) } catch (_: Exception) { Color(0xFF2563EB) }
+    val scroll = rememberScrollState()
+    val clipboard = LocalClipboardManager.current
+
     var status by remember { mutableStateOf("جاهز لتوليد الفيديو من ملف story_v2.json") }
+    var progress by remember { mutableStateOf(0) }
     var isRendering by remember { mutableStateOf(false) }
-    var customJson by remember {
-        mutableStateOf(
+    var quality by remember { mutableStateOf("auto") }
+    var selectedAudioNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var customJson by remember { mutableStateOf("") }
+
+    val skillText = remember(plugin.id) {
+        try {
+            java.io.File(plugin.dir, "SKILL.md").takeIf { it.exists() }?.readText(Charsets.UTF_8) ?: ""
+        } catch (_: Exception) { "" }
+    }
+
+    val jsonPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
             try {
-                java.io.File(plugin.dir, plugin.sampleFile).takeIf { it.exists() }?.readText(Charsets.UTF_8) ?: ""
-            } catch (_: Exception) { "" }
-        )
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    customJson = stream.bufferedReader(Charsets.UTF_8).readText()
+                    status = "تم استيراد ملف story_v2.json بنجاح"
+                }
+            } catch (e: Exception) {
+                status = "تعذر قراءة الملف: ${e.message ?: "خطأ"}"
+            }
+        }
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val names = uris.mapNotNull { u ->
+                try {
+                    context.contentResolver.query(u, null, null, null, null)?.use { c ->
+                        val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (c.moveToFirst() && idx >= 0) c.getString(idx) else u.lastPathSegment
+                    } ?: u.lastPathSegment
+                } catch (_: Exception) { u.lastPathSegment }
+            }
+            selectedAudioNames = names
+            status = "تم اختيار ${names.size} ملف صوت"
+        }
+    }
+
+    fun patchQuality(raw: String, q: String): String {
+        if (q == "auto") return raw
+        return try {
+            val obj = org.json.JSONObject(raw)
+            val meta = obj.optJSONObject("meta") ?: org.json.JSONObject().also { obj.put("meta", it) }
+            when (q) {
+                "480p" -> { meta.put("width", 854); meta.put("height", 480) }
+                "720p" -> { meta.put("width", 1280); meta.put("height", 720) }
+                "1080p" -> { meta.put("width", 1920); meta.put("height", 1080) }
+            }
+            obj.toString()
+        } catch (_: Exception) { raw }
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(ObsidianBg).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+            .verticalScroll(scroll)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        TextButton(onClick = onBack) { Text("← رجوع للمعرض", color = GoldAccent) }
-        Text(plugin.name, color = accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("إضافة مستقلة · v${plugin.version}", color = OkGreen, fontSize = 12.sp)
-        Text(plugin.description, color = CreamText, fontSize = 13.sp)
-        Text(status, color = MutedText, fontSize = 13.sp)
+        TextButton(onClick = onBack, enabled = !isRendering) {
+            Text("العودة إلى الأساليب ←", color = CreamText, fontSize = 14.sp)
+        }
+        Text(plugin.name, color = accent, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "الإصدار v${plugin.version} — ${plugin.description}",
+            color = CreamText.copy(alpha = 0.88f),
+            fontSize = 13.sp
+        )
+
+        // Card 1: Skill copy & share
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = CardBg),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("1) أرسل مهارة الأسلوب لنموذج الذكاء الاصطناعي", color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "تتضمن المهارة قواعد رسم هذا الأسلوب وبنية ملف story_v2.json.",
+                    color = MutedText,
+                    fontSize = 12.sp
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        enabled = skillText.isNotBlank(),
+                        onClick = {
+                            clipboard.setText(AnnotatedString(skillText))
+                            status = "تم نسخ مهارة ${plugin.name} إلى الحافظة"
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent)
+                    ) { Text("نسخ المهارة", color = Color.White) }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = skillText.isNotBlank(),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+                        onClick = {
+                            try {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "${plugin.name} SKILL.md")
+                                    putExtra(Intent.EXTRA_TEXT, skillText)
+                                }
+                                context.startActivity(Intent.createChooser(send, "مشاركة المهارة"))
+                            } catch (_: Exception) {}
+                        }
+                    ) { Text("مشاركة", color = CreamText) }
+                }
+            }
+        }
+
+        // Card 2: Optional story audio picker
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = CardBg),
+            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f))
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("2) أصوات القصة (اختياري)", color = GoldAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (selectedAudioNames.isEmpty()) "لم يتم اختيار ملفات صوت بعد."
+                    else selectedAudioNames.joinToString(" ، "),
+                    color = MutedText,
+                    fontSize = 12.sp
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = { audioPicker.launch(arrayOf("audio/*")) }
+                    ) { Text("اختيار أصوات", color = CreamText) }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = selectedAudioNames.isNotEmpty(),
+                        onClick = {
+                            clipboard.setText(AnnotatedString(selectedAudioNames.joinToString("
+")))
+                            status = "تم نسخ أسماء ملفات الصوت"
+                        }
+                    ) { Text("نسخ الأسماء", color = GoldAccent) }
+                }
+            }
+        }
+
+        // Card 3: Import / Sample / Quality / Paste story_v2.json
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = CardBg),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("3) الصق أو استورد ملف story_v2.json", color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = { jsonPicker.launch(arrayOf("application/json", "text/*")) }
+                    ) { Text("استيراد ملف", color = CreamText) }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            try {
+                                val sf = java.io.File(plugin.dir, plugin.sampleFile)
+                                if (sf.exists()) {
+                                    customJson = sf.readText(Charsets.UTF_8)
+                                    status = "تم تحميل المثال: ${plugin.sampleFile}"
+                                } else {
+                                    status = "ملف المثال غير موجود في الحزمة"
+                                }
+                            } catch (e: Exception) {
+                                status = "تعذر تحميل المثال: ${e.message ?: "خطأ"}"
+                            }
+                        }
+                    ) { Text("تجربة المثال", color = CyanGlow) }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("الجودة:", color = MutedText, fontSize = 12.sp)
+                    listOf("auto", "480p", "720p", "1080p").forEach { q ->
+                        val active = quality == q
+                        Surface(
+                            modifier = Modifier.clickable { quality = q },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) Color.White else Color.Transparent,
+                            border = BorderStroke(1.dp, if (active) Color.White else MutedText.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                q,
+                                color = if (active) ObsidianBg else CreamText,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = customJson,
+                    onValueChange = { customJson = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 260.dp),
+                    placeholder = { Text("ألصق هنا محتوى story_v2.json...", color = MutedText) },
+                    textStyle = androidx.compose.ui.text.TextStyle(color = CreamText, fontSize = 12.sp)
+                )
+            }
+        }
+
+        if (isRendering) {
+            LinearProgressIndicator(
+                progress = { (progress / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+                color = accent
+            )
+        }
+        Text(status, color = MutedText, fontSize = 12.sp)
+
         Button(
             enabled = !isRendering && customJson.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(14.dp),
             onClick = {
                 isRendering = true
-                status = "جارٍ التوليد عبر WebView Canvas..."
+                progress = 0
+                status = "جارٍ التوليد..."
+                val patched = patchQuality(customJson, quality)
                 thread(name = "plugin-render") {
                     try {
-                        val res = PluginWebViewRenderer.render(context, plugin, customJson) { pct, lbl ->
+                        val res = PluginWebViewRenderer.render(context, plugin, patched) { pct, lbl ->
                             (context as? ComponentActivity)?.runOnUiThread {
+                                progress = pct
                                 status = "$lbl ($pct%)"
                             }
                         }
                         (context as? ComponentActivity)?.runOnUiThread {
                             isRendering = false
-                            status = "تم حفظ الفيديو: ${res.fileName}"
+                            progress = 100
+                            status = "تم حفظ الفيديو في Movies/StoryLoom: ${res.fileName}"
                         }
                     } catch (e: Exception) {
                         (context as? ComponentActivity)?.runOnUiThread {
@@ -721,7 +940,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
             },
             colors = ButtonDefaults.buttonColors(containerColor = accent)
         ) {
-            Text(if (isRendering) "جارٍ التوليد..." else "توليد فيديو تجريبي (MP4)", color = Color.White)
+            Text(if (isRendering) "جارٍ التوليد ($progress%)..." else "توليد الفيديو الآن (MP4)", color = Color.White, fontWeight = FontWeight.Bold)
         }
     }
 }
