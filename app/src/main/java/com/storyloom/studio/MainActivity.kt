@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import kotlinx.coroutines.delay
 import kotlin.concurrent.thread
 
 private val ObsidianBg = Color(0xFF110D1E)
@@ -167,23 +169,31 @@ fun StoryLoomApp() {
     var appUpdate by remember { mutableStateOf<CatalogClient.AppUpdateInfo?>(null) }
     var remoteStyles by remember { mutableStateOf<List<CatalogClient.RemoteStyle>>(emptyList()) }
 
+    // زر الرجوع يعود إلى الصفحة الرئيسية بدلاً من إغلاق التطبيق
+    BackHandler(enabled = selectedPlugin != null || selected != null) {
+        selectedPlugin = null
+        selected = null
+    }
+
+    // فحص تحديثات التطبيق والإضافات تلقائياً كل دقيقة
     LaunchedEffect(Unit) {
-        thread(name = "catalog-fetch") {
-            try {
-                val cat = CatalogClient.fetchCatalog()
-                val upd = cat.androidUpdate
-                (context as? ComponentActivity)?.runOnUiThread {
-                    remoteStyles = cat.styles
-                    if (upd != null && CatalogClient.isNewerVersion(upd.latest, CatalogClient.APP_VERSION)) {
-                        appUpdate = upd
+        while (true) {
+            thread(name = "catalog-fetch") {
+                try {
+                    val cat = CatalogClient.fetchCatalog()
+                    val upd = cat.androidUpdate
+                    (context as? ComponentActivity)?.runOnUiThread {
+                        remoteStyles = cat.styles
+                        appUpdate = if (upd != null && CatalogClient.isNewerVersion(upd.latest, CatalogClient.APP_VERSION)) upd else null
+                        onlineStatus = "متصل بـ Vercel · v${CatalogClient.APP_VERSION}"
                     }
-                    onlineStatus = "متصل بـ Vercel · v${CatalogClient.APP_VERSION}"
-                }
-            } catch (_: Exception) {
-                (context as? ComponentActivity)?.runOnUiThread {
-                    onlineStatus = "وضع بدون إنترنت · v${CatalogClient.APP_VERSION}"
+                } catch (_: Exception) {
+                    (context as? ComponentActivity)?.runOnUiThread {
+                        onlineStatus = "وضع بدون إنترنت · v${CatalogClient.APP_VERSION}"
+                    }
                 }
             }
+            delay(60_000L)
         }
     }
 
@@ -296,6 +306,41 @@ fun GalleryScreen(
                         if (plugin.description.isNotBlank()) {
                             Text(text = plugin.description, color = CreamText.copy(alpha = 0.88f), fontSize = 13.sp,
                                 modifier = Modifier.padding(top = 8.dp))
+                        }
+                        val remoteMatch = remoteStyles.find { it.id == plugin.id }
+                        val hasUpdate = remoteMatch != null && CatalogClient.isNewerVersion(remoteMatch.version, plugin.version)
+                        if (hasUpdate && remoteMatch != null) {
+                            val isUpdating = downloadingId == plugin.id
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                enabled = !isUpdating,
+                                onClick = {
+                                    downloadingId = remoteMatch.id
+                                    dlMsg = "جارٍ تحديث ${remoteMatch.name} إلى v${remoteMatch.version}..."
+                                    thread(name = "style-upd-${remoteMatch.id}") {
+                                        try {
+                                            CatalogClient.downloadAndInstallStyle(context, remoteMatch)
+                                            (context as? ComponentActivity)?.runOnUiThread {
+                                                downloadingId = null
+                                                dlMsg = "تم تحديث ${remoteMatch.name} إلى v${remoteMatch.version} بنجاح!"
+                                                onPluginsChanged()
+                                            }
+                                        } catch (e: Exception) {
+                                            (context as? ComponentActivity)?.runOnUiThread {
+                                                downloadingId = null
+                                                dlMsg = "فشل التحديث: ${e.message ?: "خطأ"}"
+                                            }
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    if (isUpdating) "جارٍ التحديث..." else "تحديث إلى v${remoteMatch.version}",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -686,6 +731,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
     var quality by remember { mutableStateOf("auto") }
     var selectedAudioNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var customJson by remember { mutableStateOf("") }
+    var lastResult by remember { mutableStateOf<KaragozRenderer.RenderResult?>(null) }
 
     val skillText = remember(plugin.id) {
         try {
@@ -914,6 +960,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
             onClick = {
                 isRendering = true
                 progress = 0
+                lastResult = null
                 status = "جارٍ التوليد..."
                 val patched = patchQuality(customJson, quality)
                 thread(name = "plugin-render") {
@@ -927,6 +974,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
                         (context as? ComponentActivity)?.runOnUiThread {
                             isRendering = false
                             progress = 100
+                            lastResult = res
                             status = "تم حفظ الفيديو في Movies/StoryLoom: ${res.fileName}"
                         }
                     } catch (e: Exception) {
@@ -941,5 +989,35 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
         ) {
             Text(if (isRendering) "جارٍ التوليد ($progress%)..." else "توليد الفيديو الآن (MP4)", color = Color.White, fontWeight = FontWeight.Bold)
         }
+
+        if (lastResult != null) {
+            val res = lastResult!!
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardBg),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, OkGreen.copy(alpha = 0.6f))
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("الفيديو جاهز", color = OkGreen, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("${res.fileName} — ${res.durationSec.toInt()} ثانية", color = CreamText, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { openVideo(context, res.uri) },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = CyanGlow, contentColor = ObsidianBg)
+                        ) { Text("تشغيل", fontWeight = FontWeight.Bold) }
+                        OutlinedButton(
+                            onClick = { shareVideo(context, res.uri) },
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, GoldAccent)
+                        ) { Text("مشاركة", color = GoldAccent) }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
