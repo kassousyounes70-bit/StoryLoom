@@ -151,6 +151,7 @@ object PluginWebViewRenderer {
         val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var trackIdx = -1
         var started = false
+        var outFrameIdx = 0L
         val info = MediaCodec.BufferInfo()
 
         fun drain(eos: Boolean) {
@@ -169,6 +170,9 @@ object PluginWebViewRenderer {
                         if (info.size > 0 && started) {
                             buf.position(info.offset)
                             buf.limit(info.offset + info.size)
+                            // فرض طابع زمني دقيق مطابق لـ fps لضمان مطابقة مدة الفيديو بالكامل
+                            info.presentationTimeUs = outFrameIdx * 1_000_000L / fps
+                            outFrameIdx++
                             muxer.writeSampleData(trackIdx, buf, info)
                         }
                         encoder.releaseOutputBuffer(outIdx, false)
