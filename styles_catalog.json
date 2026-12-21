@@ -56,10 +56,10 @@
       "id": "master-shorts",
       "name": "شورتس الحكاية",
       "name_en": "Master Shorts 2.5D",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "شخصيات مسطّحة برؤوس كبيرة وأطراف منحنية داخل عوالم 2.5D دافئة ومضاءة مع كاميرا متحركة، دعم الوضعين الأفقي والعمودي، 7 بيئات جاهزة وخلفيات مخصّصة، وترجمة ولافتات قابلة للتعطيل وتغيير اللون.",
       "file": "style_packs/master-shorts-v1.zip",
-      "sha256": "9eba0c9397f66352b6e8134acddd7add68f084a17213b0a22eea481793102676",
+      "sha256": "fff8512c4d7405eb788df32e1492551ac8da91f2c4fe5241299ecc5cc1c0db7e",
       "min_app_version": "2.1.0",
       "preview_video": "previews/master-shorts.mp4",
       "enabled": true
