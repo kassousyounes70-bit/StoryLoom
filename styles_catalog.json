@@ -71,7 +71,7 @@
       "version": "1.0.0",
       "description": "سينما وثائقية درامية تعتمد على صورك مع حركة كاميرا بطيئة وإضاءة جوية وانتقالات ناعمة وجملة ختامية ودمج كامل للأصوات والمؤثرات.",
       "file": "style_packs/faceless-cinema-v1.zip",
-      "sha256": "437c4b40d420871ec4167badaa03f9f01db317fe82687575ba9b787adece676a",
+      "sha256": "77470ea667bee1cbfa6ab6b984d1e7561abd33fcb90c202d2c7f8d1335ccd777",
       "min_app_version": "2.1.0",
       "preview_video": "previews/faceless-cinema.mp4",
       "enabled": true
