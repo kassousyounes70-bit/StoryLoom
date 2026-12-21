@@ -481,6 +481,7 @@ fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
     var progressLabel by remember { mutableStateOf("") }
     var qualityOverride by remember { mutableStateOf("auto") }
     var audioNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var audioMap by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
     var lastResult by remember { mutableStateOf<KaragozRenderer.RenderResult?>(null) }
 
     val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -500,7 +501,9 @@ fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
 
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            audioNames = uris.map { queryDisplayName(context, it) }
+            val pairs = uris.map { u -> queryDisplayName(context, u) to u }
+            audioNames = pairs.map { it.first }
+            audioMap = pairs.toMap()
             isError = false
             statusMessage = "تم اختيار ${audioNames.size} ملف صوت. انسخ أسماءها لإرسالها للنموذج."
         }
@@ -676,11 +679,12 @@ fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
                                     (context as? ComponentActivity)?.runOnUiThread { progressPct = pct; progressLabel = lbl }
                                 }
                                 val pluginInfo = PluginManager.getPlugin(context, sid)
-                                val result = when {
+                                val rawResult = when {
                                     pluginInfo != null -> PluginWebViewRenderer.render(context, pluginInfo, patchedJson, cb)
                                     sid == "storybook-pencil" -> StorybookPencilRenderer.render(context, patchedJson, cb)
                                     else -> KaragozRenderer.render(context, patchedJson, cb)
                                 }
+                                val result = AudioMuxerHelper.muxAudioIfPresent(context, rawResult, patchedJson, audioMap, cb)
                                 (context as? ComponentActivity)?.runOnUiThread {
                                     isRendering = false; progressPct = 100; lastResult = result; isError = false
                                     statusMessage = "تم إنشاء الفيديو: ${result.fileName} (${result.width}x${result.height})"
@@ -744,6 +748,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
     var isRendering by remember { mutableStateOf(false) }
     var quality by remember { mutableStateOf("auto") }
     var selectedAudioNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedAudioMap by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
     var customJson by remember { mutableStateOf("") }
     var lastResult by remember { mutableStateOf<KaragozRenderer.RenderResult?>(null) }
 
@@ -772,15 +777,17 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val names = uris.mapNotNull { u ->
-                try {
+            val pairs = uris.mapNotNull { u ->
+                val n = try {
                     context.contentResolver.query(u, null, null, null, null)?.use { c ->
                         val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                         if (c.moveToFirst() && idx >= 0) c.getString(idx) else u.lastPathSegment
                     } ?: u.lastPathSegment
                 } catch (_: Exception) { u.lastPathSegment }
+                n?.let { it to u }
             }
-            selectedAudioNames = names
+            selectedAudioNames = pairs.map { it.first }
+            selectedAudioMap = pairs.toMap()
             status = "تم اختيار ${names.size} ملف صوت"
         }
     }
@@ -979,12 +986,14 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
                 val patched = patchQuality(customJson, quality)
                 thread(name = "plugin-render") {
                     try {
-                        val res = PluginWebViewRenderer.render(context, plugin, patched) { pct, lbl ->
+                        val progressCb: (Int, String) -> Unit = { pct, lbl ->
                             (context as? ComponentActivity)?.runOnUiThread {
                                 progress = pct
                                 status = "$lbl ($pct%)"
                             }
                         }
+                        val rawRes = PluginWebViewRenderer.render(context, plugin, patched, progressCb)
+                        val res = AudioMuxerHelper.muxAudioIfPresent(context, rawRes, patched, selectedAudioMap, progressCb)
                         (context as? ComponentActivity)?.runOnUiThread {
                             isRendering = false
                             progress = 100
