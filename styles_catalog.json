@@ -68,10 +68,10 @@
       "id": "faceless-cinema",
       "name": "حكاية بلا ملامح",
       "name_en": "Faceless Cinema",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "description": "سينما وثائقية درامية تعتمد على صورك مع حركة كاميرا بطيئة وإضاءة جوية وانتقالات ناعمة وجملة ختامية ودمج كامل للأصوات والمؤثرات.",
       "file": "style_packs/faceless-cinema-v1.zip",
-      "sha256": "faf9f047fe29aa6880f2f97c7ce2a647bbfcc77ee449fedf2d7779578cb21807",
+      "sha256": "fecf7eafea69a707c46fea7e278f5904da3085cc4d752a6b40b3ded64fc2b31a",
       "min_app_version": "2.1.0",
       "preview_video": "previews/faceless-cinema.mp4",
       "enabled": true
