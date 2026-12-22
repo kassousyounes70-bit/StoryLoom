@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -661,68 +662,118 @@ fun ResourceStudioScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
                                     color = RsBg,
-                                    border = BorderStroke(1.dp, RsMuted.copy(alpha = 0.25f))
+                                    border = BorderStroke(1.dp, RsMuted.copy(alpha = 0.28f))
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            "${idx + 1}.png",
-                                            color = RsGold,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.width(46.dp)
-                                        )
-                                        Text(
-                                            img.originalName,
-                                            color = RsCream,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        TextButton(
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(28.dp),
-                                            enabled = idx > 0,
-                                            onClick = {
-                                                val m = stagedImages.toMutableList()
-                                                val tmp = m[idx]
-                                                m[idx] = m[idx - 1]
-                                                m[idx - 1] = tmp
-                                                stagedImages = m
+                                        // Line 1: Full original filename + target numbered filename (forced LTR)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "${idx + 1}.png",
+                                                color = RsGold,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                style = androidx.compose.ui.text.TextStyle(textDirection = TextDirection.Ltr)
+                                            )
+                                            Text(
+                                                img.originalName,
+                                                color = RsCream,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = androidx.compose.ui.text.TextStyle(textDirection = TextDirection.Ltr),
+                                                modifier = Modifier.weight(1f).padding(start = 8.dp)
+                                            )
+                                        }
+                                        // Line 2: Compact action pills (no Material3 64dp minWidth bloat)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = if (idx > 0) RsCard else RsBg,
+                                                border = BorderStroke(1.dp, RsMuted.copy(alpha = if (idx > 0) 0.45f else 0.18f)),
+                                                modifier = Modifier.clickable(enabled = idx > 0) {
+                                                    val m = stagedImages.toMutableList()
+                                                    val tmp = m[idx]
+                                                    m[idx] = m[idx - 1]
+                                                    m[idx - 1] = tmp
+                                                    stagedImages = m
+                                                }
+                                            ) {
+                                                Text(
+                                                    "↑",
+                                                    color = if (idx > 0) RsCream else RsMuted.copy(alpha = 0.4f),
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                                )
                                             }
-                                        ) { Text("↑", color = if (idx > 0) RsCream else RsMuted, fontSize = 13.sp) }
-                                        TextButton(
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(28.dp),
-                                            enabled = idx < stagedImages.lastIndex,
-                                            onClick = {
-                                                val m = stagedImages.toMutableList()
-                                                val tmp = m[idx]
-                                                m[idx] = m[idx + 1]
-                                                m[idx + 1] = tmp
-                                                stagedImages = m
+                                            Surface(
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = if (idx < stagedImages.lastIndex) RsCard else RsBg,
+                                                border = BorderStroke(1.dp, RsMuted.copy(alpha = if (idx < stagedImages.lastIndex) 0.45f else 0.18f)),
+                                                modifier = Modifier.clickable(enabled = idx < stagedImages.lastIndex) {
+                                                    val m = stagedImages.toMutableList()
+                                                    val tmp = m[idx]
+                                                    m[idx] = m[idx + 1]
+                                                    m[idx + 1] = tmp
+                                                    stagedImages = m
+                                                }
+                                            ) {
+                                                Text(
+                                                    "↓",
+                                                    color = if (idx < stagedImages.lastIndex) RsCream else RsMuted.copy(alpha = 0.4f),
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                                )
                                             }
-                                        ) { Text("↓", color = if (idx < stagedImages.lastIndex) RsCream else RsMuted, fontSize = 13.sp) }
-                                        TextButton(
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(28.dp),
-                                            onClick = {
-                                                jumpTargetIdx = idx
-                                                jumpTargetText = (idx + 1).toString()
+                                            Surface(
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = RsCyan.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, RsCyan.copy(alpha = 0.6f)),
+                                                modifier = Modifier.clickable {
+                                                    jumpTargetIdx = idx
+                                                    jumpTargetText = (idx + 1).toString()
+                                                }
+                                            ) {
+                                                Text(
+                                                    "# نقل لرقم",
+                                                    color = RsCyan,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
                                             }
-                                        ) { Text("#", color = RsCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                                        TextButton(
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(28.dp),
-                                            onClick = {
-                                                try { img.tempFile.delete() } catch (_: Exception) {}
-                                                stagedImages = stagedImages.toMutableList().also { it.removeAt(idx) }
+                                            Spacer(modifier = Modifier.weight(1f))
+                                            Surface(
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = RsRed.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, RsRed.copy(alpha = 0.55f)),
+                                                modifier = Modifier.clickable {
+                                                    try { img.tempFile.delete() } catch (_: Exception) {}
+                                                    stagedImages = stagedImages.toMutableList().also { it.removeAt(idx) }
+                                                }
+                                            ) {
+                                                Text(
+                                                    "✕",
+                                                    color = RsRed,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
                                             }
-                                        ) { Text("✕", color = RsRed, fontSize = 11.sp) }
+                                        }
                                     }
                                 }
                             }
