@@ -334,6 +334,17 @@ object PluginWebViewRenderer {
 
             drain(true)
 
+            // CRITICAL: finalize encoder & muxer BEFORE copying outFile so the MP4 moov atom is written!
+            encoder?.stop()
+            encoder?.release()
+            encoder = null
+            if (started) {
+                muxer?.stop()
+                started = false
+            }
+            muxer?.release()
+            muxer = null
+
             val savedUri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val cv = ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, "StoryLoom_${plugin.id}_${System.currentTimeMillis()}.mp4")
@@ -342,6 +353,7 @@ object PluginWebViewRenderer {
                 }
                 val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)!!
                 context.contentResolver.openOutputStream(uri)?.use { out -> outFile.inputStream().copyTo(out) }
+                try { outFile.delete() } catch (_: Exception) {}
                 uri
             } else Uri.fromFile(outFile)
 
