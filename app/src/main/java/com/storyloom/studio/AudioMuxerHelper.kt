@@ -26,6 +26,9 @@ import kotlin.math.min
  * filenames against the user's picked audio URIs, applies start/end, loop,
  * volume, fade_in/fade_out, and basic effects, then muxes the mixed AAC track
  * with ANY rendered MP4 (built-in styles AND downloaded plugins).
+ *
+ * Memory-optimized: uses 16-bit ShortArray mixing buffers (50% less RAM than FloatArray)
+ * and decodes each unique audio file only ONCE across repeated timeline placements.
  */
 object AudioMuxerHelper {
 
@@ -82,15 +85,26 @@ object AudioMuxerHelper {
                 FileOutputStream(tempVideo).use { out -> input.copyTo(out) }
             } ?: return videoResult
 
-            // 2. Mix all matched tracks into a 44.1kHz stereo FloatArray
+            // 2. Mix all matched tracks into a 44.1kHz stereo ShortArray (50% less RAM)
             val totalFrames = max(1, (videoResult.durationSec * TARGET_SAMPLE_RATE).toInt())
-            val mixBuffer = FloatArray(totalFrames * TARGET_CHANNELS)
+            val mixBuffer = ShortArray(totalFrames * TARGET_CHANNELS)
 
-            for ((idx, spec) in specs.withIndex()) {
-                onProgress(92 + (idx * 4) / max(1, specs.size), "معالجة صوت: ${spec.file}")
-                val pcm = decodeToStereo44k(context, spec.uri) ?: continue
-                if (pcm.isEmpty()) continue
-                mixTrackInto(mixBuffer, pcm, spec, totalFrames)
+            // Group specs by URI so repeated files (e.g. birdsong used twice) are decoded ONCE
+            val grouped = specs.groupBy { it.uri.toString() }
+            var groupIdx = 0
+            for ((_, groupSpecs) in grouped) {
+                val representative = groupSpecs.first()
+                onProgress(
+                    92 + (groupIdx * 4) / max(1, grouped.size),
+                    "معالجة صوت: ${representative.file}"
+                )
+                val pcm = decodeToStereo44kShort(context, representative.uri)
+                if (pcm != null && pcm.isNotEmpty()) {
+                    for (spec in groupSpecs) {
+                        mixTrackInto(mixBuffer, pcm, spec, totalFrames)
+                    }
+                }
+                groupIdx++
             }
 
             // 3. Encode mixed PCM -> AAC and mux with H.264 video track
@@ -158,9 +172,15 @@ object AudioMuxerHelper {
         return out
     }
 
+    private fun clampShort(v: Int): Short = when {
+        v > 32767 -> 32767
+        v < -32768 -> -32768
+        else -> v.toShort()
+    }
+
     private fun mixTrackInto(
-        mixBuffer: FloatArray,
-        clipPcm: FloatArray,
+        mixBuffer: ShortArray,
+        clipPcm: ShortArray,
         spec: AudioSpec,
         totalFrames: Int
     ) {
@@ -196,8 +216,8 @@ object AudioMuxerHelper {
                 env *= max(0, spanFrames - 1 - i).toFloat() / fadeOutFrames.toFloat()
             }
 
-            var l = clipPcm[srcFrame * 2]
-            var r = clipPcm[srcFrame * 2 + 1]
+            var l = clipPcm[srcFrame * 2].toFloat()
+            var r = clipPcm[srcFrame * 2 + 1].toFloat()
 
             when (spec.effect) {
                 "muffled" -> {
@@ -239,13 +259,13 @@ object AudioMuxerHelper {
             }
 
             val dst = (startFrame + i) * 2
-            mixBuffer[dst] += l * env
-            mixBuffer[dst + 1] += r * env
+            mixBuffer[dst] = clampShort(mixBuffer[dst].toInt() + (l * env).toInt())
+            mixBuffer[dst + 1] = clampShort(mixBuffer[dst + 1].toInt() + (r * env).toInt())
         }
     }
 
-    /** Decodes any Android-supported audio URI into normalized (-1..1) 44.1kHz stereo floats. */
-    private fun decodeToStereo44k(context: Context, uri: Uri): FloatArray? {
+    /** Decodes any Android-supported audio URI into 16-bit 44.1kHz stereo ShortArray. */
+    private fun decodeToStereo44kShort(context: Context, uri: Uri): ShortArray? {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(context, uri, null)
@@ -320,18 +340,23 @@ object AudioMuxerHelper {
                 System.arraycopy(c, 0, merged, pos, c.size)
                 pos += c.size
             }
+            chunks.clear()
+
+            // Fast path: already 44.1kHz stereo
+            if (srcRate == TARGET_SAMPLE_RATE && srcChannels == TARGET_CHANNELS) {
+                return merged
+            }
 
             val srcFrames = totalShorts / max(1, srcChannels)
             val dstFrames = ((srcFrames.toLong() * TARGET_SAMPLE_RATE) / max(1, srcRate)).toInt()
-            val out = FloatArray(dstFrames * TARGET_CHANNELS)
-            val inv = 1f / 32768f
+            val out = ShortArray(dstFrames * TARGET_CHANNELS)
 
             for (i in 0 until dstFrames) {
                 val srcPos = (i.toDouble() * srcRate) / TARGET_SAMPLE_RATE
                 val s0 = min(srcFrames - 1, srcPos.toInt())
                 val base = s0 * srcChannels
-                val l = merged[base] * inv
-                val r = if (srcChannels >= 2) merged[base + 1] * inv else l
+                val l = merged[base]
+                val r = if (srcChannels >= 2) merged[base + 1] else l
                 out[i * 2] = l
                 out[i * 2 + 1] = r
             }
@@ -343,7 +368,7 @@ object AudioMuxerHelper {
         }
     }
 
-    private fun muxVideoAndPcmToMp4(videoFile: File, mixBuffer: FloatArray, outFile: File) {
+    private fun muxVideoAndPcmToMp4(videoFile: File, mixBuffer: ShortArray, outFile: File) {
         val videoExtractor = MediaExtractor()
         videoExtractor.setDataSource(videoFile.absolutePath)
         var videoTrackSrc = -1
@@ -379,7 +404,6 @@ object AudioMuxerHelper {
         var muxAudioTrack = -1
         var muxerStarted = false
 
-        // Convert mixBuffer floats -> 16-bit PCM bytes once we feed encoder
         val totalSamples = mixBuffer.size
         var sampleCursor = 0
         var audioInputDone = false
@@ -403,10 +427,7 @@ object AudioMuxerHelper {
                     } else {
                         val ptsUs = (sampleCursor.toLong() / TARGET_CHANNELS) * 1_000_000L / TARGET_SAMPLE_RATE
                         val sb = inBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                        for (k in 0 until count) {
-                            val clamped = max(-1f, min(1f, mixBuffer[sampleCursor + k]))
-                            sb.put((clamped * 32767f).toInt().toShort())
-                        }
+                        sb.put(mixBuffer, sampleCursor, count)
                         sampleCursor += count
                         aacEncoder.queueInputBuffer(inIdx, 0, count * 2, ptsUs, 0)
                     }
