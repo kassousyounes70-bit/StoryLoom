@@ -1,0 +1,38 @@
+name: Cleanup artifacts
+on:
+  workflow_dispatch:
+    inputs:
+      keep_days:
+        description: "احتفظ بملفات آخر كم يوم"
+        default: "3"
+      dry_run:
+        description: "معاينة فقط دون حذف"
+        type: boolean
+        default: true
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          KEEP_DAYS: ${{ inputs.keep_days }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        with:
+          script: |
+            const raw = process.env.KEEP_DAYS.trim();
+            const days = Number(raw);
+            if (!raw || !(days >= 0)) return core.setFailed('عدد أيام غير صالح');
+            const cutoff = Date.now() - days * 86400000;
+            const all = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { ...context.repo, per_page: 100 });
+            const old = all.filter(a => Date.parse(a.created_at) < cutoff);
+            for (const a of old) {
+              console.log(a.name, (a.size_in_bytes / 1048576).toFixed(1) + ' MB', a.created_at);
+              if (process.env.DRY_RUN !== 'true') {
+                await github.rest.actions.deleteArtifact({ ...context.repo, artifact_id: a.id });
+              }
+            }
+            console.log('العدد:', old.length);
