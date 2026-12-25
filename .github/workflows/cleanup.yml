@@ -1,38 +1,128 @@
-name: Cleanup artifacts
+name: Cleanup GitHub Actions Artifacts
+
 on:
   workflow_dispatch:
     inputs:
-      keep_days:
-        description: "احتفظ بملفات آخر كم يوم"
-        default: "3"
-      dry_run:
-        description: "معاينة فقط دون حذف"
-        type: boolean
-        default: true
-permissions:
-  actions: write
+      delete_caches:
+        description: "Delete Actions Caches too? (true/false)"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/github-script@v7
+      - name: Delete Artifacts (and optional Caches) across all owned repos
         env:
-          KEEP_DAYS: ${{ inputs.keep_days }}
-          DRY_RUN: ${{ inputs.dry_run }}
-        with:
-          script: |
-            const raw = process.env.KEEP_DAYS.trim();
-            const days = Number(raw);
-            if (!raw || !(days >= 0)) return core.setFailed('عدد أيام غير صالح');
-            const cutoff = Date.now() - days * 86400000;
-            const all = await github.paginate(
-              github.rest.actions.listArtifactsForRepo,
-              { ...context.repo, per_page: 100 });
-            const old = all.filter(a => Date.parse(a.created_at) < cutoff);
-            for (const a of old) {
-              console.log(a.name, (a.size_in_bytes / 1048576).toFixed(1) + ' MB', a.created_at);
-              if (process.env.DRY_RUN !== 'true') {
-                await github.rest.actions.deleteArtifact({ ...context.repo, artifact_id: a.id });
-              }
-            }
-            console.log('العدد:', old.length);
+          GH_TOKEN: ${{ secrets.CLEANUP_TOKEN }}
+          DELETE_CACHES: ${{ github.event.inputs.delete_caches }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "ERROR: Secret CLEANUP_TOKEN is missing!"
+            exit 1
+          fi
+
+          python3 - << 'PYEOF'
+          import json, os, subprocess, sys
+
+          def gh_api(method, path):
+              cmd = ["gh", "api", "-X", method, path]
+              r = subprocess.run(cmd, capture_output=True, text=True)
+              if r.returncode != 0:
+                  return None, r.stderr.strip()
+              return (json.loads(r.stdout) if r.stdout.strip() else {}), ""
+
+          # Fetch all repositories owned by the token owner
+          repos_raw = subprocess.run(
+              ["gh", "api", "--paginate", "/user/repos?affiliation=owner&per_page=100"],
+              capture_output=True, text=True
+          )
+          if repos_raw.returncode != 0:
+              print("Failed to list repos:", repos_raw.stderr)
+              sys.exit(1)
+
+          # gh api --paginate returns concatenated JSON arrays
+          dec = json.JSONDecoder()
+          idx, s = 0, repos_raw.stdout
+          repos = []
+          while idx < len(s):
+              while idx < len(s) and s[idx].isspace():
+                  idx += 1
+              if idx >= len(s):
+                  break
+              obj, idx = dec.raw_decode(s, idx)
+              if isinstance(obj, list):
+                  repos.extend(obj)
+
+          print(f"Found {len(repos)} repositories owned by account.\n")
+
+          total_art_count = 0
+          total_art_bytes = 0
+          total_cache_count = 0
+          delete_caches = os.environ.get("DELETE_CACHES", "true").lower() == "true"
+
+          for repo in repos:
+              full = repo.get("full_name")
+              if not full:
+                  continue
+
+              # 1. Delete Actions Artifacts (paginated loop until empty)
+              repo_art = 0
+              repo_bytes = 0
+              while True:
+                  data, err = gh_api("GET", f"/repos/{full}/actions/artifacts?per_page=100")
+                  if err or not data:
+                      break
+                  arts = data.get("artifacts", [])
+                  if not arts:
+                      break
+                  deleted_in_page = 0
+                  for a in arts:
+                      aid = a.get("id")
+                      sz = a.get("size_in_bytes", 0)
+                      name = a.get("name", "")
+                      _, derr = gh_api("DELETE", f"/repos/{full}/actions/artifacts/{aid}")
+                      if not derr:
+                          repo_art += 1
+                          repo_bytes += sz
+                          deleted_in_page += 1
+                          print(f"  [Artifact] Deleted {full} -> {name} ({sz/1024/1024:.2f} MB)")
+                  if deleted_in_page == 0:
+                      break
+
+              total_art_count += repo_art
+              total_art_bytes += repo_bytes
+
+              # 2. Optionally delete Actions Caches
+              repo_cache = 0
+              if delete_caches:
+                  while True:
+                      cdata, cerr = gh_api("GET", f"/repos/{full}/actions/caches?per_page=100")
+                      if cerr or not cdata:
+                          break
+                      caches = cdata.get("actions_caches", [])
+                      if not caches:
+                          break
+                      deleted_c = 0
+                      for c in caches:
+                          cid = c.get("id")
+                          _, derr = gh_api("DELETE", f"/repos/{full}/actions/caches/{cid}")
+                          if not derr:
+                              repo_cache += 1
+                              deleted_c += 1
+                      if deleted_c == 0:
+                          break
+                  if repo_cache > 0:
+                      print(f"  [Cache] Deleted {repo_cache} cache entries in {full}")
+                  total_cache_count += repo_cache
+
+          print("\n=== DONE ===")
+          print(f"Total Artifacts deleted: {total_art_count} (~{total_art_bytes/1024/1024:.2f} MB)")
+          print(f"Total Caches deleted: {total_cache_count}")
+          print("NOTE: Repositories, code, branches, and Releases were NOT touched.")
+          print("GitHub recalculates storage quota every 6-12 hours.")
+          PYEOF
