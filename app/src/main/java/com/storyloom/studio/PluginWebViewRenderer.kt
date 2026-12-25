@@ -156,7 +156,8 @@ object PluginWebViewRenderer {
         stageDir.mkdirs()
 
         var webViewRef: WebView? = null
-        val outFile = File(context.cacheDir, "plugin_${plugin.id}_${System.currentTimeMillis()}.mp4")
+        val rendersDir = File(context.filesDir, "sl_renders").apply { if (!exists()) mkdirs() }
+        val outFile = File(rendersDir, "plugin_${plugin.id}_${System.currentTimeMillis()}.mp4")
         var encoder: MediaCodec? = null
         var muxer: MediaMuxer? = null
         var bitmap: Bitmap? = null
@@ -189,7 +190,7 @@ object PluginWebViewRenderer {
                   window.__slCtx = window.__slCanvas.getContext('2d');
                   window.__slRenderAt = function(t) {
                     window.StoryLoomPlugin.renderFrame(window.__slCtx, t);
-                    return 'ok';
+                    return (window.__SL_IMAGES_READY__ !== false) ? 'ok' : 'wait';
                   };
                 </script></body></html>
             """.trimIndent()
@@ -251,11 +252,18 @@ object PluginWebViewRenderer {
 
             val totalFrames = max(1, (duration * fps).roundToInt())
 
+            val maxSide = max(w, h)
+            val targetBitrate = when {
+                maxSide <= 860 -> 750_000     // 480p
+                maxSide <= 1300 -> 1_200_000  // 720p
+                else -> 2_200_000             // 1080p+
+            }
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 2_200_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
+                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 5)
             }
             val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
             enc.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -303,19 +311,16 @@ object PluginWebViewRenderer {
 
             for (fi in 0 until totalFrames) {
                 val t = fi.toDouble() / fps
-                evalJsSync(wv, "window.__slRenderAt($t);")
+                val rStatus = evalJsSync(wv, "window.__slRenderAt($t);")
 
                 // If lazy loader triggered a fetch for a new scene image, wait briefly and re-render
-                if (hasLazyImages) {
-                    val isReady = evalJsSync(wv, "String(window.__SL_IMAGES_READY__ !== false);")
-                    if (!isReady.contains("true")) {
-                        val deadline = System.currentTimeMillis() + 3_000L
-                        while (System.currentTimeMillis() < deadline) {
-                            Thread.sleep(30)
-                            if (evalJsSync(wv, "String(window.__SL_IMAGES_READY__ !== false);").contains("true")) break
-                        }
-                        evalJsSync(wv, "window.__slRenderAt($t);")
+                if (hasLazyImages && rStatus.contains("wait")) {
+                    val deadline = System.currentTimeMillis() + 3_000L
+                    while (System.currentTimeMillis() < deadline) {
+                        Thread.sleep(30)
+                        if (evalJsSync(wv, "String(window.__SL_IMAGES_READY__ !== false);").contains("true")) break
                     }
+                    evalJsSync(wv, "window.__slRenderAt($t);")
                 }
 
                 runOnMainSync {
@@ -344,6 +349,10 @@ object PluginWebViewRenderer {
             }
             muxer?.release()
             muxer = null
+
+            if (!outFile.exists() || outFile.length() == 0L) {
+                throw IllegalStateException("لم يكتمل حفظ ملف الفيديو المؤقت — تأكد من توفر مساحة فارغة كافية على الهاتف.")
+            }
 
             val savedUri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val cv = ContentValues().apply {
