@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -27,11 +28,12 @@ import kotlin.math.min
  * volume, fade_in/fade_out, and basic effects, then muxes the mixed AAC track
  * with ANY rendered MP4 (built-in styles AND downloaded plugins).
  *
- * Memory-optimized: uses 16-bit ShortArray mixing buffers (50% less RAM than FloatArray)
- * and decodes each unique audio file only ONCE across repeated timeline placements.
+ * Memory-optimized: uses 16-bit ShortArray mixing buffers (50% less RAM than FloatArray),
+ * decodes each unique audio file only ONCE, and uses filesDir/sl_audio_tmp/ instead of cacheDir.
  */
 object AudioMuxerHelper {
 
+    private const val TAG = "StoryLoomAudio"
     private const val TARGET_SAMPLE_RATE = 44_100
     private const val TARGET_CHANNELS = 2
     private const val AAC_BIT_RATE = 128_000
@@ -69,21 +71,32 @@ object AudioMuxerHelper {
         audioFilesByName: Map<String, Uri>,
         onProgress: (Int, String) -> Unit = { _, _ -> }
     ): KaragozRenderer.RenderResult {
-        if (audioFilesByName.isEmpty()) return videoResult
+        if (audioFilesByName.isEmpty()) {
+            Log.w(TAG, "No audio URIs provided.")
+            return videoResult
+        }
 
         val specs = parseMatchingSpecs(storyJson, videoResult.durationSec, audioFilesByName)
-        if (specs.isEmpty()) return videoResult
+        if (specs.isEmpty()) {
+            Log.w(TAG, "No matching audio specs found in story_v2.json.")
+            onProgress(95, "لم تتطابق أسماء ملفات الصوت مع story_v2.json")
+            return videoResult
+        }
 
         onProgress(92, "جارٍ دمج الأصوات (${specs.size})...")
 
-        val tempVideo = File(context.cacheDir, "sl_silent_${System.currentTimeMillis()}.mp4")
-        val tempMuxed = File(context.cacheDir, "sl_muxed_${System.currentTimeMillis()}.mp4")
+        val tmpDir = File(context.filesDir, "sl_audio_tmp").apply { if (!exists()) mkdirs() }
+        val tempVideo = File(tmpDir, "sl_silent_${System.currentTimeMillis()}.mp4")
+        val tempMuxed = File(tmpDir, "sl_muxed_${System.currentTimeMillis()}.mp4")
 
         return try {
             // 1. Copy silent video locally so MediaExtractor can seek reliably
             context.contentResolver.openInputStream(videoResult.uri)?.use { input ->
                 FileOutputStream(tempVideo).use { out -> input.copyTo(out) }
-            } ?: return videoResult
+            } ?: run {
+                onProgress(95, "تعذّر فتح ملف الفيديو لدمج الصوت")
+                return videoResult
+            }
 
             // 2. Mix all matched tracks into a 44.1kHz stereo ShortArray (50% less RAM)
             val totalFrames = max(1, (videoResult.durationSec * TARGET_SAMPLE_RATE).toInt())
@@ -92,6 +105,7 @@ object AudioMuxerHelper {
             // Group specs by URI so repeated files (e.g. birdsong used twice) are decoded ONCE
             val grouped = specs.groupBy { it.uri.toString() }
             var groupIdx = 0
+            var decodedCount = 0
             for ((_, groupSpecs) in grouped) {
                 val representative = groupSpecs.first()
                 onProgress(
@@ -103,13 +117,27 @@ object AudioMuxerHelper {
                     for (spec in groupSpecs) {
                         mixTrackInto(mixBuffer, pcm, spec, totalFrames)
                     }
+                    decodedCount++
+                } else {
+                    Log.w(TAG, "Failed to decode audio: ${representative.file}")
+                    onProgress(95, "تعذّر فك ترميز: ${representative.file}")
                 }
                 groupIdx++
+            }
+
+            if (decodedCount == 0) {
+                onProgress(96, "لم ينجح فك ترميز أي ملف صوتي")
+                return videoResult
             }
 
             // 3. Encode mixed PCM -> AAC and mux with H.264 video track
             onProgress(97, "جارٍ حفظ الفيديو مع الصوت...")
             muxVideoAndPcmToMp4(tempVideo, mixBuffer, tempMuxed)
+
+            if (!tempMuxed.exists() || tempMuxed.length() == 0L) {
+                onProgress(98, "فشل حفظ الملف النهائي مع الصوت")
+                return videoResult
+            }
 
             val outName = videoResult.fileName.replace(".mp4", "_audio.mp4")
             val savedUri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -119,7 +147,10 @@ object AudioMuxerHelper {
                     put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/StoryLoom")
                 }
                 val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return videoResult
+                    ?: run {
+                        onProgress(98, "تعذّر إنشاء ملف الفيديو الصوتي في المعرض")
+                        return videoResult
+                    }
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     tempMuxed.inputStream().use { inp -> inp.copyTo(out) }
                 }
@@ -128,7 +159,7 @@ object AudioMuxerHelper {
                 uri
             } else {
                 val dest = File(
-                    context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.cacheDir,
+                    context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir,
                     outName
                 )
                 tempMuxed.copyTo(dest, overwrite = true)
@@ -136,7 +167,9 @@ object AudioMuxerHelper {
             }
 
             KaragozRenderer.RenderResult(savedUri, outName, videoResult.width, videoResult.height, videoResult.durationSec)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "muxAudioIfPresent failed", e)
+            onProgress(98, "خطأ في دمج الصوت: ${e.message ?: "غير معروف"}")
             videoResult
         } finally {
             try { tempVideo.delete() } catch (_: Exception) {}
@@ -342,7 +375,6 @@ object AudioMuxerHelper {
             }
             chunks.clear()
 
-            // Fast path: already 44.1kHz stereo
             if (srcRate == TARGET_SAMPLE_RATE && srcChannels == TARGET_CHANNELS) {
                 return merged
             }
@@ -361,7 +393,8 @@ object AudioMuxerHelper {
                 out[i * 2 + 1] = r
             }
             out
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "decodeToStereo44kShort failed for $uri", e)
             null
         } finally {
             try { extractor.release() } catch (_: Exception) {}
@@ -389,7 +422,6 @@ object AudioMuxerHelper {
         }
         videoExtractor.selectTrack(videoTrackSrc)
 
-        // Prepare AAC encoder
         val aacFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, TARGET_SAMPLE_RATE, TARGET_CHANNELS).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, AAC_BIT_RATE)
@@ -411,7 +443,6 @@ object AudioMuxerHelper {
         val aacInfo = MediaCodec.BufferInfo()
         val encodedAudioChunks = ArrayList<Pair<ByteArray, MediaCodec.BufferInfo>>()
 
-        // First encode audio completely so we know its final MediaFormat before starting muxer
         while (!audioOutputDone) {
             if (!audioInputDone) {
                 val inIdx = aacEncoder.dequeueInputBuffer(TIMEOUT_US)
@@ -461,7 +492,6 @@ object AudioMuxerHelper {
         muxer.start()
         muxerStarted = true
 
-        // Copy video samples
         val vBuf = ByteBuffer.allocateDirect(512 * 1024)
         val vInfo = MediaCodec.BufferInfo()
         while (true) {
@@ -474,7 +504,6 @@ object AudioMuxerHelper {
         }
         videoExtractor.release()
 
-        // Write encoded AAC audio samples
         if (muxAudioTrack >= 0) {
             for ((bytes, info) in encodedAudioChunks) {
                 muxer.writeSampleData(muxAudioTrack, ByteBuffer.wrap(bytes), info)

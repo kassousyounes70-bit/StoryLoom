@@ -16,8 +16,12 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Base64
+import android.util.Log
 import android.view.Surface
 import android.view.View
+import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONObject
@@ -33,10 +37,31 @@ import kotlin.math.roundToInt
  * Runs ANY downloaded style pack's engine.js inside a local offline WebView HTML5 Canvas
  * and encodes the rendered frames straight to H.264 MP4 via MediaCodec + MediaMuxer.
  *
- * Memory-safe image staging: writes resized JPEGs to cacheDir/sl_render_imgs/
- * and loads them lazily via file:// URLs instead of Base64-embedding all images in RAM.
+ * - Stages resized JPEGs to disk (cacheDir/sl_render_imgs/) to avoid OOM on 100+ scene stories.
+ * - Serves images via both file:// URLs and @JavascriptInterface Base64 bridge (StoryLoomBridge).
+ * - Writes MP4 output to filesDir/sl_renders/ and finalizes muxer.stop() BEFORE copying to MediaStore.
+ * - Uses H.264 VBR bitrate scaled by resolution + KEY_I_FRAME_INTERVAL = 5 for smaller, compatible files.
  */
 object PluginWebViewRenderer {
+
+    private const val TAG = "StoryLoomPluginRender"
+
+    private class ImageBridge(private val filesByKey: Map<String, File>) {
+        @JavascriptInterface
+        fun getImageDataUrl(name: String?): String {
+            if (name.isNullOrBlank()) return ""
+            val trimmed = name.trim()
+            val file = filesByKey[trimmed] ?: filesByKey[trimmed.lowercase()] ?: return ""
+            if (!file.exists() || file.length() <= 0L) return ""
+            return try {
+                val bytes = file.readBytes()
+                "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            } catch (e: Exception) {
+                Log.w(TAG, "Bridge failed reading $trimmed", e)
+                ""
+            }
+        }
+    }
 
     private fun runOnMainSync(timeoutMs: Long = 15_000L, block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -77,18 +102,21 @@ object PluginWebViewRenderer {
     }
 
     /**
-     * Writes resized JPEG copies of scene images into cacheDir/sl_render_imgs/
-     * and returns a tiny JSON map { "<name>": "file:///.../img_0.jpg", ... }.
+     * Writes resized JPEG copies of scene images into stageDir and returns:
+     * - first: map of image keys -> staged File (for StoryLoomBridge on-demand Base64 reads)
+     * - second: JSON string mapping image keys -> file:// URLs (for direct WebView loading)
      */
-    private fun stageImagesToCache(
+    private fun stageImagesToDisk(
         context: Context,
         stageDir: File,
         imageFilesByName: Map<String, Uri>,
         maxSide: Int
-    ): String {
-        if (imageFilesByName.isEmpty()) return "{}"
-        val obj = JSONObject()
+    ): Pair<Map<String, File>, String> {
+        if (imageFilesByName.isEmpty()) return emptyMap<String, File>() to "{}"
+        val fileMap = HashMap<String, File>(imageFilesByName.size * 2)
+        val urlObj = JSONObject()
         var idx = 0
+
         for ((name, uri) in imageFilesByName) {
             try {
                 val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -125,16 +153,19 @@ object PluginWebViewRenderer {
                 bmp.recycle()
 
                 val fileUrl = Uri.fromFile(outImg).toString()
-                obj.put(name, fileUrl)
+                fileMap[name] = outImg
+                urlObj.put(name, fileUrl)
+
                 val lower = name.trim().lowercase()
                 if (lower != name) {
-                    obj.put(lower, fileUrl)
+                    fileMap[lower] = outImg
+                    urlObj.put(lower, fileUrl)
                 }
-            } catch (_: Exception) {
-                // Skip unreadable image without aborting the entire render
+            } catch (e: Exception) {
+                Log.w(TAG, "Skipped image $name: ${e.message}")
             }
         }
-        return obj.toString()
+        return fileMap to urlObj.toString()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -155,19 +186,22 @@ object PluginWebViewRenderer {
         try { stageDir.deleteRecursively() } catch (_: Exception) {}
         stageDir.mkdirs()
 
-        var webViewRef: WebView? = null
         val rendersDir = File(context.filesDir, "sl_renders").apply { if (!exists()) mkdirs() }
         val outFile = File(rendersDir, "plugin_${plugin.id}_${System.currentTimeMillis()}.mp4")
+
+        var webViewRef: WebView? = null
         var encoder: MediaCodec? = null
         var muxer: MediaMuxer? = null
         var bitmap: Bitmap? = null
         var started = false
 
         try {
-            val imageUrlsJs = if (imageFilesByName.isNotEmpty()) {
+            val (stagedFiles, imageUrlsJs) = if (imageFilesByName.isNotEmpty()) {
                 onProgress(2, "جارٍ تجهيز صور المشاهد (${imageFilesByName.size})...")
-                stageImagesToCache(context, stageDir, imageFilesByName, max(w, h) * 115 / 100)
-            } else "{}"
+                stageImagesToDisk(context, stageDir, imageFilesByName, max(w, h) * 115 / 100)
+            } else {
+                emptyMap<String, File>() to "{}"
+            }
 
             val engineJs = plugin.jsEngineFile.readText(Charsets.UTF_8)
             val html = """
@@ -207,12 +241,13 @@ object PluginWebViewRenderer {
                     settings.allowFileAccessFromFileURLs = true
                     @Suppress("DEPRECATION")
                     settings.allowUniversalAccessFromFileURLs = true
-                    settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                    settings.cacheMode = WebSettings.LOAD_NO_CACHE
                     settings.useWideViewPort = false
                     settings.loadWithOverviewMode = false
                     settings.textZoom = 100
                     setInitialScale(100)
                     setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                    addJavascriptInterface(ImageBridge(stagedFiles), "StoryLoomBridge")
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             readyLatch.countDown()
@@ -239,8 +274,7 @@ object PluginWebViewRenderer {
                 10.0
             }
 
-            if (imageFilesByName.isNotEmpty()) {
-                // Warm up scene 0 image before frame 0
+            if (stagedFiles.isNotEmpty()) {
                 evalJsSync(wv, "window.__slRenderAt(0);")
                 val deadline = System.currentTimeMillis() + 6_000L
                 while (System.currentTimeMillis() < deadline) {
@@ -307,13 +341,12 @@ object PluginWebViewRenderer {
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bitmap = bmp
             val bCanvas = Canvas(bmp)
-            val hasLazyImages = imageFilesByName.isNotEmpty()
+            val hasLazyImages = stagedFiles.isNotEmpty()
 
             for (fi in 0 until totalFrames) {
                 val t = fi.toDouble() / fps
                 val rStatus = evalJsSync(wv, "window.__slRenderAt($t);")
 
-                // If lazy loader triggered a fetch for a new scene image, wait briefly and re-render
                 if (hasLazyImages && rStatus.contains("wait")) {
                     val deadline = System.currentTimeMillis() + 3_000L
                     while (System.currentTimeMillis() < deadline) {
@@ -364,7 +397,9 @@ object PluginWebViewRenderer {
                 context.contentResolver.openOutputStream(uri)?.use { out -> outFile.inputStream().copyTo(out) }
                 try { outFile.delete() } catch (_: Exception) {}
                 uri
-            } else Uri.fromFile(outFile)
+            } else {
+                Uri.fromFile(outFile)
+            }
 
             return KaragozRenderer.RenderResult(savedUri, outFile.name, w, h, duration)
         } finally {
