@@ -2,8 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Internet is used ONLY when the user opts into their own BYOK API key -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Floating prompt overlay for copying image prompts above Gemini app -->
+    <!-- Floating prompt overlay & Messenger-style render progress bubble -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Keep video rendering alive when leaving the app -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
@@ -23,5 +28,10 @@
         <service
             android:name=".FloatingPromptService"
             android:exported="false" />
+
+        <service
+            android:name=".RenderForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
