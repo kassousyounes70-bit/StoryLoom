@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
+import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
 import android.widget.VideoView
@@ -1006,6 +1008,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
     var selectedAudioMap by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
     var selectedImages by remember { mutableStateOf<List<Pair<String, Uri>>>(emptyList()) }
     var showResourceStudio by remember { mutableStateOf(false) }
+    var showOverlayDialog by remember { mutableStateOf(false) }
     val supportsImages = remember(plugin.id, plugin.dir) {
         plugin.id == "faceless-cinema" || try {
             val mf = File(plugin.dir, "manifest.json")
@@ -1347,19 +1350,73 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
         }
         Text(displayStatus, color = MutedText, fontSize = 12.sp)
 
+        if (showOverlayDialog) {
+            AlertDialog(
+                onDismissRequest = { showOverlayDialog = false },
+                containerColor = CardBg,
+                title = { Text("تفعيل الأيقونة العائمة", color = GoldAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "لتظهر أيقونة نسبة التقدّم الدائرية عند الخروج من التطبيق (بأسلوب ماسنجر)، فعّل خيار «العرض فوق التطبيقات الأخرى».",
+                        color = CreamText,
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                        onClick = {
+                            showOverlayDialog = false
+                            try {
+                                val permIntent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                                context.startActivity(permIntent)
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "يرجى تفعيل إذن العرض فوق التطبيقات من الإعدادات", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    ) { Text("تفعيل الآن", fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showOverlayDialog = false
+                            val patched = patchQuality(customJson, quality)
+                            RenderJobManager.startPluginRender(
+                                context = context,
+                                plugin = plugin,
+                                patchedJson = patched,
+                                images = selectedImages.toMap(),
+                                audioMap = selectedAudioMap
+                            )
+                        }
+                    ) { Text("متابعة بدون أيقونة", color = MutedText) }
+                }
+            )
+        }
+
         Button(
             enabled = !isRendering && customJson.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(14.dp),
             onClick = {
-                val patched = patchQuality(customJson, quality)
-                RenderJobManager.startPluginRender(
-                    context = context,
-                    plugin = plugin,
-                    patchedJson = patched,
-                    images = selectedImages.toMap(),
-                    audioMap = selectedAudioMap
-                )
+                val canOverlay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    Settings.canDrawOverlays(context)
+                } else true
+                if (!canOverlay) {
+                    showOverlayDialog = true
+                } else {
+                    val patched = patchQuality(customJson, quality)
+                    RenderJobManager.startPluginRender(
+                        context = context,
+                        plugin = plugin,
+                        patchedJson = patched,
+                        images = selectedImages.toMap(),
+                        audioMap = selectedAudioMap
+                    )
+                }
             },
             colors = ButtonDefaults.buttonColors(containerColor = accent)
         ) {
