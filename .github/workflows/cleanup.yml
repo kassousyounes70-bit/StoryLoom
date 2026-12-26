@@ -11,15 +11,34 @@ on:
         options:
           - "true"
           - "false"
+      delete_old_runs:
+        description: "Delete completed Workflow Run logs? (true/false)"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+      delete_packages:
+        description: "Delete temporary Packages (needs delete:packages scope)? (true/false)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - name: Delete Artifacts (and optional Caches) across all owned repos
+      - name: Cleanup Artifacts, Caches, Old Runs & optional Packages
         env:
           GH_TOKEN: ${{ secrets.CLEANUP_TOKEN }}
           DELETE_CACHES: ${{ github.event.inputs.delete_caches }}
+          DELETE_OLD_RUNS: ${{ github.event.inputs.delete_old_runs }}
+          DELETE_PACKAGES: ${{ github.event.inputs.delete_packages }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "ERROR: Secret CLEANUP_TOKEN is missing!"
@@ -45,7 +64,6 @@ jobs:
               print("Failed to list repos:", repos_raw.stderr)
               sys.exit(1)
 
-          # gh api --paginate returns concatenated JSON arrays
           dec = json.JSONDecoder()
           idx, s = 0, repos_raw.stdout
           repos = []
@@ -63,14 +81,19 @@ jobs:
           total_art_count = 0
           total_art_bytes = 0
           total_cache_count = 0
+          total_runs_deleted = 0
+          total_pkgs_deleted = 0
           delete_caches = os.environ.get("DELETE_CACHES", "true").lower() == "true"
+          delete_old_runs = os.environ.get("DELETE_OLD_RUNS", "true").lower() == "true"
+          delete_packages = os.environ.get("DELETE_PACKAGES", "false").lower() == "true"
+          current_run_id = os.environ.get("CURRENT_RUN_ID", "").strip()
 
           for repo in repos:
               full = repo.get("full_name")
               if not full:
                   continue
 
-              # 1. Delete Actions Artifacts (paginated loop until empty)
+              # 1. Delete Actions Artifacts
               repo_art = 0
               repo_bytes = 0
               while True:
@@ -93,13 +116,12 @@ jobs:
                           print(f"  [Artifact] Deleted {full} -> {name} ({sz/1024/1024:.2f} MB)")
                   if deleted_in_page == 0:
                       break
-
               total_art_count += repo_art
               total_art_bytes += repo_bytes
 
-              # 2. Optionally delete Actions Caches
-              repo_cache = 0
+              # 2. Delete Actions Caches
               if delete_caches:
+                  repo_cache = 0
                   while True:
                       cdata, cerr = gh_api("GET", f"/repos/{full}/actions/caches?per_page=100")
                       if cerr or not cdata:
@@ -120,9 +142,46 @@ jobs:
                       print(f"  [Cache] Deleted {repo_cache} cache entries in {full}")
                   total_cache_count += repo_cache
 
+              # 3. Delete old completed Workflow Run logs (skip current running job!)
+              if delete_old_runs:
+                  repo_runs = 0
+                  rdata, rerr = gh_api("GET", f"/repos/{full}/actions/runs?status=completed&per_page=100")
+                  if not rerr and rdata:
+                      for run_obj in rdata.get("workflow_runs", []):
+                          rid = str(run_obj.get("id", ""))
+                          if not rid or rid == current_run_id:
+                              continue
+                          _, derr = gh_api("DELETE", f"/repos/{full}/actions/runs/{rid}")
+                          if not derr:
+                              repo_runs += 1
+                  if repo_runs > 0:
+                      print(f"  [Runs] Deleted {repo_runs} completed run logs in {full}")
+                  total_runs_deleted += repo_runs
+
+          # 4. Optional: Delete temporary Packages (requires read:packages + delete:packages scope on token)
+          if delete_packages:
+              for pkg_type in ["container", "npm", "maven", "nuget", "rubygems", "docker"]:
+                  pdata, perr = gh_api("GET", f"/user/packages?package_type={pkg_type}&per_page=100")
+                  if perr or not isinstance(pdata, list):
+                      if perr and ("403" in perr or "scope" in perr.lower()):
+                          print(f"  [Packages] Skipped {pkg_type}: token lacks read:packages/delete:packages scope.")
+                      continue
+                  for pkg in pdata:
+                      pname = pkg.get("name")
+                      if not pname:
+                          continue
+                      _, derr = gh_api("DELETE", f"/user/packages/{pkg_type}/{pname}")
+                      if not derr:
+                          total_pkgs_deleted += 1
+                          print(f"  [Package] Deleted {pkg_type}/{pname}")
+                      else:
+                          print(f"  [Package] Could not delete {pkg_type}/{pname}: {derr}")
+
           print("\n=== DONE ===")
           print(f"Total Artifacts deleted: {total_art_count} (~{total_art_bytes/1024/1024:.2f} MB)")
           print(f"Total Caches deleted: {total_cache_count}")
+          print(f"Total Old Run logs deleted: {total_runs_deleted}")
+          print(f"Total Packages deleted: {total_pkgs_deleted}")
           print("NOTE: Repositories, code, branches, and Releases were NOT touched.")
           print("GitHub recalculates storage quota every 6-12 hours.")
           PYEOF
