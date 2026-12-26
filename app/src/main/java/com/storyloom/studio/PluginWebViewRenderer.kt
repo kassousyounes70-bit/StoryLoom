@@ -176,6 +176,10 @@ object PluginWebViewRenderer {
         onProgress: (percent: Int, label: String) -> Unit,
         imageFilesByName: Map<String, Uri> = emptyMap()
     ): KaragozRenderer.RenderResult {
+        // Use fast, 100%-reliable native Android Canvas renderer for faceless-cinema
+        if (plugin.id == "faceless-cinema" && imageFilesByName.isNotEmpty()) {
+            return FacelessCinemaNativeRenderer.render(context, plugin, storyJson, onProgress, imageFilesByName)
+        }
         val root = JSONObject(storyJson)
         val meta = root.optJSONObject("meta") ?: root
         val w = meta.optInt("width", 1280)
