@@ -734,7 +734,7 @@ fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
     var qualityOverride by remember { mutableStateOf("auto") }
     var audioNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var audioMap by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
-    val lastResult = if (RenderJobManager.activePluginId == plugin.id) RenderJobManager.lastResult else null
+    var lastResult by remember { mutableStateOf<KaragozRenderer.RenderResult?>(null) }
 
     val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -1013,7 +1013,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
         } catch (_: Exception) { false }
     }
     var customJson by remember { mutableStateOf("") }
-    var lastResult by remember { mutableStateOf<KaragozRenderer.RenderResult?>(null) }
+    val lastResult = if (RenderJobManager.activePluginId == plugin.id) RenderJobManager.lastResult else null
 
     val skillText = remember(plugin.id) {
         try {

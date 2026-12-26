@@ -330,7 +330,7 @@ class RenderForegroundService : Service() {
                         val nowOver = dist < (84 * density)
                         if (nowOver != overClose) {
                             overClose = nowOver
-                            cView.setHovered(nowOver)
+                            cView.setCloseHovered(nowOver)
                         }
                     }
                     true
@@ -344,7 +344,7 @@ class RenderForegroundService : Service() {
                             cView.animate().alpha(0f).setDuration(150).withEndAction {
                                 cView.visibility = View.GONE
                             }.start()
-                            cView.setHovered(false)
+                            cView.setCloseHovered(false)
                         }
                     } else {
                         // Tap opens StoryLoom back up
@@ -467,7 +467,7 @@ class RenderForegroundService : Service() {
             strokeCap = Paint.Cap.ROUND
         }
 
-        fun setHovered(h: Boolean) {
+        fun setCloseHovered(h: Boolean) {
             hovered = h
             bgPaint.color = if (h) Color.argb(235, 220, 62, 62) else Color.argb(190, 28, 22, 42)
             animate().scaleX(if (h) 1.2f else 1f).scaleY(if (h) 1.2f else 1f).setDuration(140).start()
