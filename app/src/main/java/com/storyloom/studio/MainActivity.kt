@@ -65,6 +65,18 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        RenderForegroundService.sendAction(this, RenderForegroundService.ACTION_HIDE_BUBBLE)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (RenderJobManager.isRendering && !isChangingConfigurations) {
+            RenderForegroundService.sendAction(this, RenderForegroundService.ACTION_SHOW_BUBBLE)
+        }
+    }
 }
 
 private fun readAssetText(context: Context, path: String): String? {
@@ -722,7 +734,7 @@ fun StyleDetailScreen(style: StylePack, onBack: () -> Unit) {
     var qualityOverride by remember { mutableStateOf("auto") }
     var audioNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var audioMap by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
-    var lastResult by remember { mutableStateOf<KaragozRenderer.RenderResult?>(null) }
+    val lastResult = if (RenderJobManager.activePluginId == plugin.id) RenderJobManager.lastResult else null
 
     val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -984,8 +996,11 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
     val clipboard = LocalClipboardManager.current
 
     var status by remember { mutableStateOf("جاهز لتوليد الفيديو من ملف story_v2.json") }
-    var progress by remember { mutableStateOf(0) }
-    var isRendering by remember { mutableStateOf(false) }
+    val isRendering = RenderJobManager.isRendering
+    val progress = if (RenderJobManager.activePluginId == plugin.id) RenderJobManager.progress else 0
+    val displayStatus = if (RenderJobManager.activePluginId == plugin.id && (RenderJobManager.isRendering || RenderJobManager.lastResult != null)) {
+        RenderJobManager.status
+    } else status
     var quality by remember { mutableStateOf("auto") }
     var selectedAudioNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedAudioMap by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
@@ -1097,7 +1112,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        TextButton(onClick = onBack, enabled = !isRendering) {
+        TextButton(onClick = onBack) {
             Text("العودة إلى الأساليب ←", color = CreamText, fontSize = 14.sp)
         }
         Text(plugin.name, color = accent, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -1330,41 +1345,21 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
                 color = accent
             )
         }
-        Text(status, color = MutedText, fontSize = 12.sp)
+        Text(displayStatus, color = MutedText, fontSize = 12.sp)
 
         Button(
             enabled = !isRendering && customJson.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(14.dp),
             onClick = {
-                isRendering = true
-                progress = 0
-                lastResult = null
-                status = "جارٍ التوليد..."
                 val patched = patchQuality(customJson, quality)
-                thread(name = "plugin-render") {
-                    try {
-                        val progressCb: (Int, String) -> Unit = { pct, lbl ->
-                            (context as? ComponentActivity)?.runOnUiThread {
-                                progress = pct
-                                status = "$lbl ($pct%)"
-                            }
-                        }
-                        val rawRes = PluginWebViewRenderer.render(context, plugin, patched, progressCb, selectedImages.toMap())
-                        val res = AudioMuxerHelper.muxAudioIfPresent(context, rawRes, patched, selectedAudioMap, progressCb)
-                        (context as? ComponentActivity)?.runOnUiThread {
-                            isRendering = false
-                            progress = 100
-                            lastResult = res
-                            status = "تم حفظ الفيديو في Movies/StoryLoom: ${res.fileName}"
-                        }
-                    } catch (e: Exception) {
-                        (context as? ComponentActivity)?.runOnUiThread {
-                            isRendering = false
-                            status = "خطأ أثناء التوليد: ${e.message ?: "خطأ"}"
-                        }
-                    }
-                }
+                RenderJobManager.startPluginRender(
+                    context = context,
+                    plugin = plugin,
+                    patchedJson = patched,
+                    images = selectedImages.toMap(),
+                    audioMap = selectedAudioMap
+                )
             },
             colors = ButtonDefaults.buttonColors(containerColor = accent)
         ) {
