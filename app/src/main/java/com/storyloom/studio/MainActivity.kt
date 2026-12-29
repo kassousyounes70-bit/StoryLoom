@@ -1008,6 +1008,7 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
     var selectedAudioMap by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
     var selectedImages by remember { mutableStateOf<List<Pair<String, Uri>>>(emptyList()) }
     var showResourceStudio by remember { mutableStateOf(false) }
+    var showSyncTool by remember { mutableStateOf(false) }
     var showOverlayDialog by remember { mutableStateOf(false) }
     val supportsImages = remember(plugin.id, plugin.dir) {
         plugin.id == "faceless-cinema" || try {
@@ -1088,6 +1089,11 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
             }
             obj.toString()
         } catch (_: Exception) { raw }
+    }
+
+    if (showSyncTool) {
+        SyncToolScreen(onBack = { showSyncTool = false })
+        return
     }
 
     if (showResourceStudio) {
@@ -1215,6 +1221,12 @@ fun PluginDetailScreen(plugin: PluginManager.PluginInfo, onBack: () -> Unit) {
                         shape = RoundedCornerShape(12.dp),
                         onClick = { showResourceStudio = true }
                     ) { Text("فتح استوديو الموارد (متصفح داخلي + حزمة ZIP)", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.7f)),
+                        onClick = { showSyncTool = true }
+                    ) { Text("🎬 أداة مزامنة الصور والصوت (داخل التطبيق)", color = CyanGlow, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
                     Text("صور المشاهد (مرتبة حسب الظهور)", color = GoldAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     if (selectedImages.isEmpty()) {
                         Text("لم يتم اختيار صور بعد. اختر صورك ثم رتّبها وانسخ أسماءها لإرسالها إلى Gemini.", color = MutedText, fontSize = 12.sp)

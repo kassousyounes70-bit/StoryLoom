@@ -279,6 +279,34 @@ fun ResourceStudioScreen(
     }
 
     // Separate picker for char_ref.png so it never mixes into scene numbering
+    val planFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val txt = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                if (txt.isBlank()) {
+                    status = "الملف فارغ."
+                } else {
+                    rawPlan = txt
+                    try {
+                        val parsed = ResourcePlan.parse(txt)
+                        plan = parsed
+                        imgIdx = 0; sfxIdx = 0
+                        sfxQueryText = parsed.sfxQueries.firstOrNull()?.query ?: "cinematic wind"
+                        step = 1
+                        currentWebUrl = "https://gemini.google.com"
+                        status = "تم استيراد الملف وتجهيز ${parsed.images.size} صورة و${parsed.sfxQueries.size} بحث صوتي"
+                    } catch (e: Exception) {
+                        status = "تم استيراد النص، لكن تعذّر التحليل: ${e.message ?: "تحقق من JSON"}"
+                    }
+                }
+            } catch (e: Exception) {
+                status = "تعذّر فتح الملف: ${e.message ?: "خطأ غير معروف"}"
+            }
+        }
+    }
+
     val charRefPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -491,6 +519,11 @@ fun ResourceStudioScreen(
                             "تتضمن برومتات الصور المرقمة (char_ref.png ثم 1.png, 2.png...)، كلمات البحث الإنجليزية للمؤثرات، ونص Gemini TTS مع Style.",
                             color = RsMuted, fontSize = 12.sp
                         )
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            border = BorderStroke(1.dp, RsGold.copy(alpha = 0.7f)),
+                            onClick = { planFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                        ) { Text("📂 استيراد ملف قائمة الموارد (JSON / TXT)", color = RsGold, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
                         OutlinedTextField(
                             value = rawPlan,
                             onValueChange = { rawPlan = it },
