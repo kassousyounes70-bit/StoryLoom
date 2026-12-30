@@ -1,0 +1,1717 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>مزامنة الصور والصوت v2 | طبقات + انتقالات سينمائية</title>
+  <style>
+    :root {
+      --bg: #0f1217;
+      --card: #171c25;
+      --card-2: #1f2633;
+      --border: #2c3548;
+      --text: #f1f4f8;
+      --muted: #9aa6b8;
+      --accent: #f59e0b;
+      --accent-dark: #14171d;
+      --cyan: #22d3ee;
+      --ok: #10b981;
+      --danger: #f43f5e;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    .floating-top {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+      background: rgba(18, 22, 30, 0.96); backdrop-filter: blur(10px);
+      border-bottom: 1px solid #354057; padding: 7px 10px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+    }
+    .top-inner { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+    .top-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: nowrap; }
+    .clock { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 16px; font-weight: 700; color: var(--accent); direction: ltr; white-space: nowrap; }
+    .clock small { font-size: 11px; color: var(--muted); font-weight: 400; }
+    .active-pill { font-size: 11px; background: var(--card-2); border: 1px solid var(--border); padding: 3px 8px; border-radius: 999px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 145px; direction: ltr; }
+    .audio-mini-row { display: flex; align-items: center; gap: 6px; }
+    .seek-slider { flex: 1; accent-color: var(--accent); height: 20px; margin: 0; cursor: pointer; }
+
+    .floating-script-drawer {
+      position: fixed; top: 84px; left: 10px; right: 10px; max-width: 860px; margin: 0 auto; z-index: 48;
+      background: rgba(21, 26, 36, 0.98); backdrop-filter: blur(10px);
+      border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72); display: none; flex-direction: column; max-height: 44vh;
+    }
+    .floating-script-drawer.open { display: flex; }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--accent); }
+    .script-box { overflow-y: auto; display: flex; flex-direction: column; gap: 5px; -webkit-overflow-scrolling: touch; }
+    .script-line { padding: 7px 10px; border-radius: 8px; background: var(--card-2); border: 1px solid var(--border); font-size: 13px; cursor: pointer; text-align: right; }
+    .script-line:hover, .script-line:active { border-color: var(--accent); }
+    .script-line.used { opacity: 0.5; border-color: rgba(16,185,129,0.5); }
+
+    .floating-bottom {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+      background: rgba(18, 22, 30, 0.97); backdrop-filter: blur(10px);
+      border-top: 1px solid #354057; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+      box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.6);
+    }
+    .bottom-inner { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+    .bottom-controls { display: flex; align-items: center; gap: 6px; }
+    .bottom-controls .btn-cut { flex: 1; padding: 11px 12px; font-size: 14px; }
+
+    .wrap { max-width: 880px; margin: 0 auto; padding: 96px 12px 118px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      border: 1px solid var(--border); background: var(--card-2); color: var(--text);
+      padding: 8px 11px; border-radius: 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; font-family: inherit;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--accent); color: var(--accent-dark); border-color: var(--accent); }
+    .btn-cyan { background: rgba(34,211,238,0.16); color: #a5f3fc; border-color: rgba(34,211,238,0.55); }
+    .btn-ok { background: var(--ok); color: #081510; border-color: var(--ok); }
+    .btn-danger { background: rgba(244,63,94,0.18); color: #fda4af; border-color: rgba(244,63,94,0.55); }
+    .btn-sm { padding: 5px 8px; font-size: 11px; }
+    .btn-icon { padding: 7px 10px; font-size: 13px; }
+    .hidden { display: none; }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+    .step-title { font-size: 13px; font-weight: 700; color: var(--accent); margin: 0 0 8px; }
+    .upload-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    @media (max-width: 640px) { .upload-grid { grid-template-columns: 1fr; } }
+    .quick-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .status-line { margin-top: 8px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 10px; }
+    .status-line strong { color: var(--text); }
+
+    .scene-list { display: flex; flex-direction: column; gap: 10px; }
+    .scene-row { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; display: grid; grid-template-columns: 112px 1fr; gap: 10px; }
+    .scene-row.active { border-color: var(--accent); background: #1b2230; box-shadow: 0 0 0 1px rgba(245,158,11,0.35); }
+    .scene-row.layered { border-color: rgba(34,211,238,0.55); }
+    @media (max-width: 560px) { .scene-row { grid-template-columns: 1fr; } }
+
+    .thumb { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; border: 1px solid var(--border); overflow: hidden; display: grid; place-items: center; cursor: pointer; position: relative; font-size: 11px; color: var(--muted); }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .thumb span { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.82); color: var(--accent); font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; }
+    .thumb .layer-tag { right: auto; left: 4px; background: rgba(8,51,68,0.9); color: #67e8f9; font-size: 10px; }
+
+    .row-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+    .file-name-select, .mini-select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 4px 7px; font-size: 12px; font-weight: 600; }
+    .file-name-select { direction: ltr; max-width: 170px; }
+    .time-inputs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+    .time-inputs input { width: 68px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 4px 5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; text-align: center; direction: ltr; }
+    .dur-badge { background: var(--card-2); color: var(--ok); border: 1px solid rgba(16,185,129,0.4); padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .dur-badge.bad { color: #fda4af; border-color: rgba(244,63,94,0.5); }
+
+    .ctrl-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; padding: 6px 8px; background: rgba(15,18,23,0.65); border: 1px solid var(--border); border-radius: 9px; font-size: 11px; }
+    .ctrl-strip label { color: var(--muted); font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
+
+    .fx-panel, .layer-panel { margin-bottom: 6px; padding: 8px; background: rgba(15,18,23,0.78); border: 1px solid var(--border); border-radius: 9px; }
+    .layer-panel { border-color: rgba(34,211,238,0.45); }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--card-2); color: var(--muted); cursor: pointer; user-select: none; }
+    .chip.on { background: rgba(245,158,11,0.22); color: #fde68a; border-color: var(--accent); font-weight: 700; }
+    .chip.pose-on { background: rgba(34,211,238,0.22); color: #a5f3fc; border-color: var(--cyan); font-weight: 700; }
+
+    .layer-grid { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; font-size: 11px; color: var(--muted); }
+    .layer-grid input[type="number"] { width: 58px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 5px; text-align: center; direction: ltr; font-size: 11px; }
+
+    textarea.note-input { width: 100%; min-height: 40px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-family: inherit; font-size: 12px; resize: vertical; outline: none; }
+    textarea.note-input:focus { border-color: var(--accent); }
+    .empty { text-align: center; padding: 24px 12px; color: var(--muted); font-size: 13px; border: 1px dashed var(--border); border-radius: var(--radius); }
+
+    .toast-box { position: fixed; top: 90px; left: 50%; transform: translateX(-50%); z-index: 120; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+    .toast { background: #1f2633; color: var(--text); border: 1px solid var(--accent); padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; box-shadow: 0 8px 20px rgba(0,0,0,0.55); white-space: nowrap; }
+    .toast.ok { border-color: var(--ok); color: #a7f3d0; }
+    .toast.err { border-color: var(--danger); color: #fecdd3; }
+
+    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.74); z-index: 110; display: none; align-items: center; justify-content: center; padding: 16px; }
+    .modal-bg.open { display: flex; }
+    .modal { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; max-width: 400px; width: 100%; }
+    .modal h3 { margin: 0 0 8px; font-size: 15px; }
+    .modal p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+    .modal-btns { display: flex; justify-content: flex-end; gap: 8px; }
+  
+    .layer-preview { margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: rgba(10,14,26,.65); border: 1px solid rgba(56,189,248,.22); }
+    .layer-preview-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: #bae6fd; margin-bottom: 6px; flex-wrap: wrap; }
+    .step-track { position: relative; height: 22px; border-radius: 6px; background: linear-gradient(90deg, rgba(148,163,184,.08), rgba(56,189,248,.12), rgba(148,163,184,.08)); border: 1px dashed rgba(148,163,184,.28); overflow: hidden; }
+    .step-line { position: absolute; top: 50%; height: 2px; background: linear-gradient(90deg, rgba(56,189,248,.35), rgba(56,189,248,.95)); transform: translateY(-50%); }
+    .step-dot { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8; border: 2px solid #0f172a; transform: translate(-50%, -50%); box-shadow: 0 0 6px rgba(56,189,248,.65); }
+    .step-dot.start { background: #34d399; }
+    .step-dot.end { background: #f59e0b; }
+    .layer-grid select { width: 100%; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 4px 6px; font-size: 11px; font-family: inherit; }
+
+  
+    .char-card { margin-top: 8px; padding: 8px; border-radius: 9px; background: rgba(15,23,42,.55); border: 1px solid rgba(56,189,248,.22); }
+    .char-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+    .pv-modal { position: fixed; inset: 0; background: rgba(4,6,14,.86); display: none; align-items: center; justify-content: center; z-index: 9999; padding: 12px; }
+    .pv-modal.open { display: flex; }
+    .pv-box { width: 100%; max-width: 720px; background: #0f172a; border: 1px solid rgba(56,189,248,.35); border-radius: 14px; padding: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+    .pv-canvas { width: 100%; aspect-ratio: 16 / 9; background: #05070d; border-radius: 8px; display: block; border: 1px solid rgba(148,163,184,.2); }
+    .pv-controls { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; font-size: 12px; color: #cbd5e1; }
+    .pv-controls input[type="range"] { flex: 1; min-width: 120px; }
+
+
+    .upload-grid-4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    @media (min-width: 680px) { .upload-grid-4 { grid-template-columns: repeat(4, 1fr); } }
+    .split-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+    @media (max-width: 560px) { .split-row { grid-template-columns: 1fr; } }
+    .tr-box { padding: 6px 8px; border-radius: 9px; background: rgba(14,116,144,0.14); border: 1px solid rgba(34,211,238,0.42); display: flex; flex-direction: column; gap: 4px; }
+    .tr-box-label { font-size: 10px; font-weight: 700; color: #67e8f9; display: flex; align-items: center; gap: 4px; }
+    .fx-box { padding: 6px 8px; border-radius: 9px; background: rgba(245,158,11,0.09); border: 1px solid rgba(245,158,11,0.38); display: flex; flex-direction: column; gap: 4px; }
+    .fx-box-label { font-size: 10px; font-weight: 700; color: #fcd34d; display: flex; align-items: center; gap: 4px; }
+    .stage-wrap { margin-top: 8px; }
+    .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #070a12; border-radius: 8px; border: 1px solid rgba(34,211,238,0.45); overflow: hidden; touch-action: none; user-select: none; }
+    .stage-box img.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.9; pointer-events: none; }
+    .stage-box .stage-hint { position: absolute; top: 4px; right: 6px; background: rgba(0,0,0,0.7); color: #bae6fd; font-size: 10px; padding: 2px 6px; border-radius: 5px; pointer-events: none; }
+    .stage-line { position: absolute; height: 2px; background: linear-gradient(90deg, #34d399, #f59e0b); transform-origin: 0 50%; pointer-events: none; }
+    .stage-handle { position: absolute; width: 28px; height: 28px; border-radius: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; font-size: 10px; font-weight: 800; color: #061018; cursor: grab; box-shadow: 0 0 10px rgba(0,0,0,0.65); z-index: 3; border: 2px solid #fff; }
+    .stage-handle.start { background: #34d399; }
+    .stage-handle.end { background: #f59e0b; }
+    .stage-handle:active { cursor: grabbing; transform: translate(-50%, -50%) scale(1.12); }
+    .stage-mid-dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: rgba(56,189,248,0.85); border: 1px solid #0f172a; transform: translate(-50%, -50%); pointer-events: none; z-index: 2; }
+    .char-chips-bar { margin-top: 8px; padding: 6px 8px; background: rgba(8,51,68,0.28); border: 1px dashed rgba(34,211,238,0.45); border-radius: 9px; font-size: 11px; color: #a5f3fc; }
+
+
+    .groups-wrap { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+    .group-card { padding: 8px; border-radius: 10px; background: rgba(8,51,68,0.28); border: 1px solid rgba(34,211,238,0.45); }
+    .group-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .group-name-in { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px; font-size: 12px; font-weight: 700; min-width: 110px; max-width: 165px; }
+    .pose-row-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .pose-pill { display: inline-flex; align-items: center; gap: 4px; background: rgba(15,23,42,0.85); border: 1px solid rgba(34,211,238,0.42); border-radius: 8px; padding: 3px 6px; font-size: 11px; color: #e0f2fe; }
+    .pose-pill .pn { direction: ltr; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pose-pill select { background: #0b0f19; color: #fde68a; border: 1px solid var(--border); border-radius: 5px; font-size: 10px; padding: 1px 3px; }
+    .pose-pill button { background: none; border: none; color: #fda4af; cursor: pointer; font-size: 12px; padding: 0 2px; }
+
+  </style>
+</head>
+<body>
+  <audio id="audioEl" preload="metadata"></audio>
+
+  <div class="floating-top">
+    <div class="top-inner">
+      <div class="top-row">
+        <div class="clock"><span id="curTime">00:00.00</span> <small>/ <span id="totTime">00:00.00</span></small></div>
+        <div class="active-pill" id="activePill">#—</div>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-ok btn-sm" id="btnExport">⬇ تصدير مضغوط</button>
+          <button class="btn btn-danger btn-sm" id="btnWipeAll">🗑 تصفير</button>
+        </div>
+      </div>
+      <div class="audio-mini-row">
+        <button class="btn btn-sm" id="btnBack3">-3ث</button>
+        <input type="range" id="seekSlider" class="seek-slider" min="0" max="100" step="0.05" value="0" aria-label="شريط الصوت" />
+        <button class="btn btn-sm" id="btnFwd3">+3ث</button>
+        <select id="speedSel" class="file-name-select" style="max-width:60px;padding:3px 4px;font-size:11px;">
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="floating-script-drawer" id="scriptDrawer">
+    <div class="drawer-head">
+      <span>📄 السيناريو الصوتي — اضغط أي جملة لإضافتها للّقطة الحالية</span>
+      <button class="btn btn-sm btn-danger" id="btnCloseDrawer">✕ إغلاق</button>
+    </div>
+    <div class="script-box" id="scriptBox">
+      <div style="font-size:12px;color:var(--muted);text-align:center;padding:12px;">ارفع ملف السيناريو (JSON) أولاً لتظهر الجمل هنا.</div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <section class="card">
+      <div class="step-title">رفع ملفات المشروع (تصدير سطر واحد لكل مشهد — حجم أصغر بـ 8×)</div>
+      <div class="upload-grid-4">
+        <input type="file" id="audioInput" class="hidden" accept="audio/*,.wav,.mp3,.m4a,.ogg" />
+        <input type="file" id="imagesInput" class="hidden" multiple accept="image/*" />
+        <input type="file" id="charsInput" class="hidden" multiple accept="image/*" />
+        <input type="file" id="scriptJsonInput" class="hidden" accept=".json,application/json" />
+
+        <button class="btn btn-primary" id="btnPickAudio">🔊 1) رفع الصوت</button>
+        <button class="btn btn-primary" id="btnPickImages">📁 2) صور المشاهد / الخلفيات</button>
+        <button class="btn btn-cyan" id="btnPickChars">🎭 3) رفع صور الشخصيات (طبقات)</button>
+        <button class="btn" id="btnPickScript">📄 4) رفع السيناريو (JSON)</button>
+      </div>
+      <div class="char-chips-bar" id="charsBar">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span><strong>مكتبة الشخصيات والحركات</strong> (كل شخصية بمجموعتها ولون الكروما الخاص بها)</span>
+          <button class="btn btn-sm btn-cyan" id="btnAddGroup">+ إضافة مجموعة شخصية</button>
+        </div>
+        <div class="groups-wrap" id="groupsWrap"></div>
+      </div>
+      <div class="quick-row">
+        <input type="file" id="importSyncInput" class="hidden" accept=".json,application/json" />
+        <button class="btn btn-sm btn-ok" id="btnImportSync">📥 استيراد manual_sync.json</button>
+        <button class="btn btn-sm" id="btnAddZero">⬛ إضافة سواد 0.png</button>
+        <button class="btn btn-sm" id="btnAddScene">➕ لقطة عادية</button>
+        <button class="btn btn-sm btn-cyan" id="btnAddLayerScene">🎭 لقطة طبقات (خلفية + شخصية)</button>
+      </div>
+      <div class="status-line" id="statusLine">
+        <span>الصوت: <strong>لم يُرفع</strong></span>
+        <span>الصور: <strong>0</strong></span>
+        <span>السيناريو: <strong>غير محمّل</strong></span>
+      </div>
+    </section>
+
+    <section>
+      <div class="scene-list" id="sceneList"></div>
+    </section>
+  </div>
+
+  <div class="floating-bottom">
+    <div class="bottom-inner">
+      <div class="bottom-controls">
+        <button class="btn btn-icon" id="btnPlayPause">▶</button>
+        <button class="btn btn-sm" id="btnBack1">-1ث</button>
+        <button class="btn btn-sm" id="btnFwd1">+1ث</button>
+        <button class="btn btn-sm" id="btnToggleScript">📄 السيناريو</button>
+        <button class="btn btn-primary btn-cut" id="btnCutNext">✂ إنهاء اللقطة هنا</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="wipeModal">
+    <div class="modal">
+      <h3>تصفير المشروع وحذف كل شيء؟</h3>
+      <p>سيتم حذف الصوت والصور والسيناريو وجميع اللقطات والملاحظات المحفوظة نهائياً لتبدأ مشروعك الجديد على بيئة نظيفة.</p>
+      <div class="modal-btns">
+        <button class="btn" id="btnCancelWipe">إلغاء</button>
+        <button class="btn btn-danger" id="btnConfirmWipe">نعم، صفّر كل شيء</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="leaveModal">
+    <div class="modal">
+      <h3>تأكيد الرجوع ومغادرة الأداة</h3>
+      <p>اضغط على «⬇ تصدير مضغوط» أولاً لحفظ التوقيتات والانتقالات والطبقات حتى لا يضيع أي تعديل.</p>
+      <div class="modal-btns">
+        <button class="btn btn-primary" id="btnStayHere">البقاء في الأداة</button>
+        <button class="btn btn-danger" id="btnLeaveNow">مغادرة</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-box" id="toastBox"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORE_KEY = 'simple_faceless_sync_v4';
+      const LEGACY_STORE_KEY = 'simple_faceless_sync_v3';
+      const IMAGE_EXTS = /\.(png|jpe?g|webp|gif|bmp)$/i;
+
+      const TRANSITIONS = [
+        ['auto', 'انتقال: تلقائي'],
+        ['cut', 'قطع مباشر (cut)'],
+        ['dissolve', 'تلاشي (dissolve)'],
+        ['fade_black', 'سواد مربوط (fade_black)'],
+        ['flash', 'فلاش مربوط (flash)'],
+        ['ink_bloom', 'تفتّح الحبر (ink_bloom)'],
+        ['paper_rip', 'تمزّق الورق (paper_rip)'],
+        ['glitch_slice', 'تشوّش شرائح (glitch_slice)'],
+        ['iris_focus', 'عدسة التركيز (iris_focus)'],
+        ['whip_pan', 'التفاتة سريعة (whip_pan)'],
+        ['flash_negative', 'ومضة سالب (flash_negative)'],
+        ['smoke_curtain', 'ستارة الدخان (smoke_curtain)'],
+        ['blinds_shatter', 'شظايا متدرّجة (blinds_shatter)']
+      ];
+
+      const MOODS = [
+        ['auto', 'مزاج: تلقائي'],
+        ['cold', 'بارد (cold)'],
+        ['storm', 'عاصفة (storm)'],
+        ['warm', 'دافئ (warm)'],
+        ['night', 'ليل (night)'],
+        ['alarm', 'إنذار (alarm)'],
+        ['dawn', 'فجر (dawn)'],
+        ['golden', 'ذهبي (golden)'],
+        ['sepia', 'سيبيا (sepia)'],
+        ['noir', 'نوار (noir)']
+      ];
+
+      const EFFECTS = [
+        ['vignette', 'تعتيم أطراف'],
+        ['dust', 'غبار'],
+        ['snow', 'ثلج'],
+        ['rain', 'مطر'],
+        ['fog', 'ضباب'],
+        ['breath', 'بُخار نَفَس'],
+        ['alarm_glow', 'وهج إنذار'],
+        ['sunrise_rays', 'أشعة شروق'],
+        ['heartbeat', 'نبض درامي'],
+        ['embers', 'شرر نار'],
+        ['lightning', 'برق'],
+        ['film_burn', 'حرق فيلم'],
+        ['film_grain', 'تحبيب فيلم'],
+        ['speed_lines', 'خطوط سرعة'],
+        ['crt_scanlines', 'خطوط أرشيف'],
+        ['rain_drops', 'قطرات عدسة']
+      ];
+
+      const state = {
+        title: '',
+        endQuote: '',
+        audioName: '',
+        audioDuration: 0,
+        audioUrl: '',
+        scriptLines: [],
+        usedLines: new Set(),
+        images: new Map(),
+        characters: new Map(),
+        pendingCharTarget: null,
+        pendingGroupId: null,
+        charGroups: [],
+        scenes: [],
+        activeIdx: 0,
+        drawerOpen: false,
+        openFxIdx: null,
+        openLayerIdx: null
+      };
+
+      const el = {
+        audioInput: document.getElementById('audioInput'),
+        imagesInput: document.getElementById('imagesInput'),
+        scriptJsonInput: document.getElementById('scriptJsonInput'),
+        btnPickAudio: document.getElementById('btnPickAudio'),
+        btnPickImages: document.getElementById('btnPickImages'),
+        charsInput: document.getElementById('charsInput'),
+        btnPickChars: document.getElementById('btnPickChars'),
+        charsBar: document.getElementById('charsBar'),
+        btnAddGroup: document.getElementById('btnAddGroup'),
+        groupsWrap: document.getElementById('groupsWrap'),
+        btnPickScript: document.getElementById('btnPickScript'),
+        statusLine: document.getElementById('statusLine'),
+        scriptDrawer: document.getElementById('scriptDrawer'),
+        btnToggleScript: document.getElementById('btnToggleScript'),
+        btnCloseDrawer: document.getElementById('btnCloseDrawer'),
+        scriptBox: document.getElementById('scriptBox'),
+        audioEl: document.getElementById('audioEl'),
+        seekSlider: document.getElementById('seekSlider'),
+        curTime: document.getElementById('curTime'),
+        totTime: document.getElementById('totTime'),
+        activePill: document.getElementById('activePill'),
+        btnPlayPause: document.getElementById('btnPlayPause'),
+        btnBack3: document.getElementById('btnBack3'),
+        btnBack1: document.getElementById('btnBack1'),
+        btnFwd1: document.getElementById('btnFwd1'),
+        btnFwd3: document.getElementById('btnFwd3'),
+        speedSel: document.getElementById('speedSel'),
+        btnAddZero: document.getElementById('btnAddZero'),
+        btnAddScene: document.getElementById('btnAddScene'),
+        btnAddLayerScene: document.getElementById('btnAddLayerScene'),
+        btnCutNext: document.getElementById('btnCutNext'),
+        sceneList: document.getElementById('sceneList'),
+        btnExport: document.getElementById('btnExport'),
+        btnWipeAll: document.getElementById('btnWipeAll'),
+        wipeModal: document.getElementById('wipeModal'),
+        btnCancelWipe: document.getElementById('btnCancelWipe'),
+        btnConfirmWipe: document.getElementById('btnConfirmWipe'),
+        importSyncInput: document.getElementById('importSyncInput'),
+        btnImportSync: document.getElementById('btnImportSync'),
+        leaveModal: document.getElementById('leaveModal'),
+        btnStayHere: document.getElementById('btnStayHere'),
+        btnLeaveNow: document.getElementById('btnLeaveNow'),
+        toastBox: document.getElementById('toastBox')
+      };
+
+      function toast(msg, type = '') {
+        const d = document.createElement('div');
+        d.className = 'toast ' + type;
+        d.textContent = msg;
+        el.toastBox.appendChild(d);
+        setTimeout(() => d.remove(), 2600);
+      }
+
+      function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+      function fmt(sec) {
+        const s = Math.max(0, Number(sec) || 0);
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        const w = Math.floor(rem);
+        const cs = Math.floor((rem - w) * 100);
+        return String(m).padStart(2, '0') + ':' + String(w).padStart(2, '0') + '.' + String(cs).padStart(2, '0');
+      }
+      function natSort(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); }
+      function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+      function makeBlackThumb() {
+        const c = document.createElement('canvas'); c.width = 64; c.height = 36;
+        const ctx = c.getContext('2d'); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 64, 36);
+        return c.toDataURL('image/png');
+      }
+      const BLACK_URL = makeBlackThumb();
+
+      const LAYER_MODES = [
+        ['fade_step', 'تلاشي وانتقال موضعي (صورة واحدة)'],
+        ['pose_swap', 'تبديل وضعيات متعددة بالتلاشي'],
+        ['glide', 'انسياب مستمر مع تمايل']
+      ];
+
+      const KEY_COLORS = [
+        ['#00FF00', 'أخضر كروما (#00FF00) — للأبيض/الداكن/الأزرق'],
+        ['#FF00FF', 'ماجنتا (#FF00FF) — للأخضر/الزيتوني/العسكري'],
+        ['#0066FF', 'أزرق كروما (#0066FF) — للأحمر/الوردي'],
+        ['none', 'بدون حذف خلفية (صورة شفافة PNG)']
+      ];
+
+      function defaultLayer() {
+        return {
+          charGroupId: '',
+          poses: [],
+          pose_key_colors: {},
+          mode: 'fade_step',
+          key_color: '#00FF00',
+          swap_every: 0.45,
+          sway: true,
+          x_from: 0.2,
+          x_to: 0.7,
+          y: 0.58,
+          scale: 0.85,
+          move_dur: 0,
+          steps: 0
+        };
+      }
+
+      function normLayer(rawL) {
+        if (!rawL) return null;
+        const xArr = Array.isArray(rawL.x) ? rawL.x : null;
+        let kc = rawL.key_color || '';
+        if (!kc) kc = (rawL.key_white === false) ? 'none' : '#00FF00';
+        return {
+          charGroupId: rawL.charGroupId || rawL.char || '',
+          poses: Array.isArray(rawL.poses) ? rawL.poses : (rawL.img ? [rawL.img] : []),
+          pose_key_colors: (rawL.pose_key_colors && typeof rawL.pose_key_colors === 'object') ? Object.assign({}, rawL.pose_key_colors) : {},
+          mode: rawL.mode || 'fade_step',
+          key_color: kc,
+          swap_every: r2(rawL.swap_every || 0.45),
+          sway: rawL.sway !== false,
+          x_from: Number(rawL.x_from != null ? rawL.x_from : (xArr && xArr[0] != null ? xArr[0] : 0.2)),
+          x_to: Number(rawL.x_to != null ? rawL.x_to : (xArr && xArr[1] != null ? xArr[1] : 0.7)),
+          y: Number(rawL.y != null ? rawL.y : 0.58),
+          scale: Number(rawL.scale != null ? rawL.scale : 0.85),
+          move_dur: r2(Math.max(0, Number(rawL.move_dur || 0))),
+          steps: Math.max(0, Math.round(Number(rawL.steps || 0)))
+        };
+      }
+
+      function calcStepsInfo(layer, sceneDur) {
+        const dur = (layer.move_dur && layer.move_dur > 0) ? Number(layer.move_dur) : Math.max(0.5, Number(sceneDur) || 4);
+        const x0 = Number(layer.x_from != null ? layer.x_from : 0.2);
+        const x1 = Number(layer.x_to != null ? layer.x_to : 0.7);
+        const dist = Math.abs(x1 - x0);
+        const byDist = Math.max(2, Math.round(dist / 0.16));
+        const maxByTime = Math.max(2, Math.floor(dur / 0.45));
+        const autoSteps = Math.max(2, Math.min(12, Math.min(byDist, maxByTime)));
+        const manual = Math.max(0, Math.round(Number(layer.steps) || 0));
+        const effective = manual > 0 ? Math.min(20, manual) : autoSteps;
+        const stepDur = r2(dur / effective);
+        return { dur: r2(dur), dist: r2(dist), effective, isAuto: manual <= 0, stepDur, x0, x1 };
+      }
+
+      function renderInteractiveStage(sc, layer, si, li, sceneDur) {
+        const bgUrl = getImgUrl(sc.image);
+        const info = calcStepsInfo(layer, sceneDur);
+        const x0 = Math.max(0, Math.min(1, Number(layer.x_from != null ? layer.x_from : 0.2)));
+        const x1 = Math.max(0, Math.min(1, Number(layer.x_to != null ? layer.x_to : 0.7)));
+        const y = Math.max(0.08, Math.min(0.95, Number(layer.y != null ? layer.y : 0.58)));
+        const dx = (x1 - x0) * 100;
+        const len = Math.abs(dx);
+        const leftL = Math.min(x0, x1) * 100;
+        const midDots = [];
+        if ((layer.mode || 'fade_step') !== 'glide' && info.effective > 2) {
+          for (let k = 1; k < info.effective - 1; k++) {
+            const t = k / (info.effective - 1);
+            const px = (x0 + (x1 - x0) * t) * 100;
+            midDots.push(`<span class="stage-mid-dot" style="left:${px.toFixed(1)}%;top:${(y*100).toFixed(1)}%;"></span>`);
+          }
+        }
+        return `
+          <div class="stage-wrap">
+            <div class="stage-box" data-stage="1" data-i="${si}" data-li="${li}" style="direction:ltr;">
+              ${bgUrl ? `<img class="bg" src="${bgUrl}" alt="" />` : ''}
+              <span class="stage-hint">اسحب «من» و«إلى» لتحديد مكان الشخصية ومسارها</span>
+              <span class="stage-line" style="left:${leftL.toFixed(1)}%;top:${(y*100).toFixed(1)}%;width:${len.toFixed(1)}%;"></span>
+              ${midDots.join('')}
+              <span class="stage-handle start" data-handle="from" data-i="${si}" data-li="${li}" style="left:${(x0*100).toFixed(1)}%;top:${(y*100).toFixed(1)}%;">من</span>
+              <span class="stage-handle end" data-handle="to" data-i="${si}" data-li="${li}" style="left:${(x1*100).toFixed(1)}%;top:${(y*100).toFixed(1)}%;">إلى</span>
+            </div>
+          </div>`;
+      }
+
+      function renderStepPreview(layer, sceneDur) {
+        const info = calcStepsInfo(layer, sceneDur);
+        const mode = layer.mode || 'fade_step';
+        const leftPct = Math.max(0, Math.min(100, Math.min(info.x0, info.x1) * 100));
+        const widthPct = Math.max(0, Math.min(100 - leftPct, Math.abs(info.x1 - info.x0) * 100));
+        const count = (mode === 'glide') ? 2 : info.effective;
+        const dots = [];
+        for (let k = 0; k < count; k++) {
+          const t = count <= 1 ? 0 : (k / (count - 1));
+          const px = Math.max(2, Math.min(98, (info.x0 + (info.x1 - info.x0) * t) * 100));
+          const cls = k === 0 ? 'start' : (k === count - 1 ? 'end' : '');
+          dots.push(`<span class="step-dot ${cls}" style="left:${px.toFixed(1)}%;"></span>`);
+        }
+        const metaText = mode === 'fade_step'
+          ? `${info.isAuto ? 'تلقائي' : 'يدوي'}: <strong>${info.effective}</strong> خطوات × <strong>${info.stepDur}ث</strong>`
+          : (mode === 'pose_swap'
+            ? `تبديل كل <strong>${r2(layer.swap_every || 0.45)}ث</strong> خلال <strong>${info.dur}ث</strong>`
+            : `انسياب متصل خلال <strong>${info.dur}ث</strong>`);
+        return `
+          <div class="layer-preview">
+            <div class="layer-preview-meta">
+              <span>${metaText}</span>
+              <span style="direction:ltr;color:var(--muted);">X: ${r2(info.x0)} → ${r2(info.x1)} (${Math.round(info.dist * 100)}%)</span>
+            </div>
+            <div class="step-track" style="direction:ltr;">
+              <span class="step-line" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%;"></span>
+              ${dots.join('')}
+            </div>
+          </div>`;
+      }
+
+      function normScene(s) {
+        let layers = [];
+        if (Array.isArray(s.layers)) {
+          layers = s.layers.map(normLayer).filter(Boolean);
+        } else if (s.layer) {
+          const nl = normLayer(s.layer);
+          if (nl) layers = [nl];
+        }
+        return {
+          image: s.image || s.img || '',
+          start: r2(s.start || 0),
+          end: r2(s.end != null ? s.end : ((Number(s.start) || 0) + (Number(s.duration || s.d) || 4))),
+          mood: s.mood || s.m || 'auto',
+          tr: s.tr || s.transition_out || 'auto',
+          fx: Array.isArray(s.fx) ? s.fx : (Array.isArray(s.effects) ? s.effects : []),
+          note: s.note || '',
+          layers
+        };
+      }
+
+      function save() {
+        try {
+          localStorage.setItem(STORE_KEY, JSON.stringify({
+            title: state.title, endQuote: state.endQuote, audioName: state.audioName,
+            audioDuration: state.audioDuration, scriptLines: state.scriptLines,
+            usedLines: Array.from(state.usedLines), scenes: state.scenes, charGroups: state.charGroups
+          }));
+        } catch (e) {}
+      }
+
+      function load() {
+        try {
+          const raw = localStorage.getItem(STORE_KEY) || localStorage.getItem(LEGACY_STORE_KEY);
+          if (!raw) return;
+          const p = JSON.parse(raw);
+          state.title = p.title || '';
+          state.endQuote = p.endQuote || '';
+          state.audioName = p.audioName || '';
+          state.audioDuration = Number(p.audioDuration) || 0;
+          state.scriptLines = Array.isArray(p.scriptLines) ? p.scriptLines : [];
+          state.usedLines = new Set(Array.isArray(p.usedLines) ? p.usedLines : []);
+          state.scenes = Array.isArray(p.scenes) ? p.scenes.map(normScene) : [];
+          state.charGroups = Array.isArray(p.charGroups) ? p.charGroups : [];
+        } catch (e) {}
+      }
+
+      function getImgUrl(name) {
+        if (state.images.has(name)) return state.images.get(name);
+        if (state.characters.has(name)) return state.characters.get(name);
+        if (name === '0.png') return BLACK_URL;
+        return '';
+      }
+
+      function allCharNames(sceneBg) {
+        const set = new Set();
+        Array.from(state.characters.keys()).forEach(n => set.add(n));
+        Array.from(state.images.keys()).forEach(n => { if (n !== '0.png' && n !== sceneBg) set.add(n); });
+        return Array.from(set).sort(natSort);
+      }
+
+      function findGroup(gid) {
+        return state.charGroups.find(g => g.id === gid) || null;
+      }
+
+      function ensureDefaultGroup() {
+        if (!state.charGroups.length) {
+          state.charGroups.push({ id: 'hero', name: 'البطل', key_color: '#00FF00', poses: [] });
+        }
+        return state.charGroups[0];
+      }
+
+      function resolvePoseKeyColor(layer, poseName) {
+        if (layer && layer.pose_key_colors && layer.pose_key_colors[poseName]) {
+          return layer.pose_key_colors[poseName];
+        }
+        const g = layer && layer.charGroupId ? findGroup(layer.charGroupId) : null;
+        if (g) {
+          const p = (g.poses || []).find(item => item.name === poseName);
+          if (p && p.key_color) return p.key_color;
+          if (g.key_color) return g.key_color;
+        }
+        return (layer && layer.key_color) ? layer.key_color : '#00FF00';
+      }
+
+      function getGroupPoseNames(gid, sceneBg) {
+        const g = gid ? findGroup(gid) : null;
+        if (g && Array.isArray(g.poses) && g.poses.length) {
+          return g.poses.map(p => p.name);
+        }
+        return allCharNames(sceneBg);
+      }
+
+      function renderCharsBar() {
+        if (!el.groupsWrap) return;
+        if (!state.charGroups.length) {
+          el.groupsWrap.innerHTML = '<div style="font-size:11px;color:var(--muted);padding:4px 0;">لا توجد مجموعات بعد — اضغط «+ إضافة مجموعة شخصية» أو ارفع ملف السيناريو (JSON) لإنشائها تلقائياً.</div>';
+          return;
+        }
+        el.groupsWrap.innerHTML = state.charGroups.map((g, gi) => `
+          <div class="group-card">
+            <div class="group-head">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <input class="group-name-in" data-gact="g-name" data-gi="${gi}" value="${esc(g.name)}" placeholder="اسم الشخصية" />
+                <select class="mini-select" data-gact="g-kc" data-gi="${gi}" title="لون الكروما الافتراضي">
+                  ${KEY_COLORS.map(([val, lbl]) => `<option value="${val}" ${(g.key_color || '#00FF00').toUpperCase() === val.toUpperCase() ? 'selected' : ''}>${lbl}</option>`).join('')}
+                </select>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button class="btn btn-sm btn-cyan" data-gact="g-upload" data-gi="${gi}">📤 رفع حركات</button>
+                <button class="btn btn-sm btn-danger" data-gact="g-del" data-gi="${gi}">✕</button>
+              </div>
+            </div>
+            <div class="pose-row-list">
+              ${(g.poses || []).length ? g.poses.map((p, pi) => `
+                <span class="pose-pill">
+                  <span class="pn" title="${esc(p.name)}">${esc(p.name)}</span>
+                  <select data-gact="p-kc" data-gi="${gi}" data-pi="${pi}" title="استثناء لون كروما لهذه الحركة فقط">
+                    <option value="" ${!p.key_color ? 'selected' : ''}>افتراضي</option>
+                    <option value="#00FF00" ${p.key_color === '#00FF00' ? 'selected' : ''}>أخضر</option>
+                    <option value="#FF00FF" ${p.key_color === '#FF00FF' ? 'selected' : ''}>ماجنتا</option>
+                    <option value="#0066FF" ${p.key_color === '#0066FF' ? 'selected' : ''}>أزرق</option>
+                    <option value="none" ${p.key_color === 'none' ? 'selected' : ''}>شفاف</option>
+                  </select>
+                  <button data-gact="p-del" data-gi="${gi}" data-pi="${pi}" title="إزالة">✕</button>
+                </span>
+              `).join('') : '<span style="font-size:11px;color:var(--muted);">ارفع صور حركات هذه الشخصية (مثال: Soldier-Walking_Right.png)</span>'}
+            </div>
+          </div>
+        `).join('');
+      }
+
+      function allImageNames(extra) {
+        const list = Array.from(state.images.keys());
+        if (!list.includes('0.png')) list.push('0.png');
+        if (extra && !list.includes(extra)) list.push(extra);
+        list.sort(natSort);
+        return list;
+      }
+
+      function buildOptions(selected) {
+        return allImageNames(selected).map(n => `<option value="${esc(n)}" ${n === selected ? 'selected' : ''}>${esc(n)}</option>`).join('');
+      }
+
+      function buildSimpleOpts(pairs, selected) {
+        return pairs.map(([v, lbl]) => `<option value="${esc(v)}" ${v === selected ? 'selected' : ''}>${esc(lbl)}</option>`).join('');
+      }
+
+      function renderStatus() {
+        el.statusLine.innerHTML = `
+          <span>الصوت: <strong>${state.audioName ? esc(state.audioName) + ' (' + fmt(state.audioDuration) + ')' : 'لم يُرفع'}</strong></span>
+          <span>المشاهد/الخلفيات: <strong>${state.images.size}</strong></span>
+          <span>الشخصيات: <strong>${state.characters.size}</strong></span>
+          <span>السيناريو: <strong>${state.scriptLines.length ? state.scriptLines.length + ' جملة' : 'غير محمّل'}</strong></span>
+          <span>اللقطات: <strong>${state.scenes.length}</strong></span>
+        `;
+        const tot = Math.max(state.audioDuration || 0, state.scenes.length ? state.scenes[state.scenes.length - 1].end : 0);
+        el.totTime.textContent = fmt(tot);
+        el.seekSlider.max = Math.max(1, state.audioDuration || tot || 100);
+        const cur = state.scenes[state.activeIdx];
+        el.activePill.textContent = cur ? `#${state.activeIdx} • ${cur.image}` : '#—';
+      }
+
+      function renderScript() {
+        if (!state.scriptLines.length) {
+          el.scriptBox.innerHTML = `<div style="font-size:12px;color:var(--muted);text-align:center;padding:12px;">ارفع ملف السيناريو (JSON) أولاً لتظهر الجمل هنا.</div>`;
+          return;
+        }
+        el.scriptBox.innerHTML = state.scriptLines.map((line, i) => `
+          <div class="script-line ${state.usedLines.has(i) ? 'used' : ''}" data-sline="${i}">${esc(line)}</div>
+        `).join('');
+      }
+
+      function renderScenes() {
+        renderStatus();
+        renderCharsBar();
+        if (!state.scenes.length) {
+          el.sceneList.innerHTML = `<div class="empty">لا توجد لقطات بعد. ارفع الصور من زر <strong>«رفع الصور / الخلفيات»</strong> أو أضف <strong>«🎭 لقطة طبقات»</strong>.</div>`;
+          return;
+        }
+        const imgNames = allImageNames();
+        el.sceneList.innerHTML = state.scenes.map((s, i) => {
+          const url = getImgUrl(s.image);
+          const dur = r2((Number(s.end) || 0) - (Number(s.start) || 0));
+          const hasLayer = Array.isArray(s.layers) && s.layers.length > 0;
+          const fxOpen = state.openFxIdx === i;
+          const layerOpen = state.openLayerIdx === i;
+          return `
+            <div class="scene-row ${i === state.activeIdx ? 'active' : ''} ${hasLayer ? 'layered' : ''}" id="row_${i}" data-select="${i}">
+              <div class="thumb" data-act="jump" data-i="${i}">
+                ${url ? `<img src="${url}" alt="${esc(s.image)}" loading="lazy" />` : esc(s.image)}
+                <span>#${i}</span>
+                ${hasLayer ? `<span class="layer-tag">شخصيات (${s.layers.length})</span>` : ''}
+              </div>
+              <div>
+                <div class="row-top">
+                  <select class="file-name-select" data-act="img" data-i="${i}">${buildOptions(s.image)}</select>
+                  <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+                    <span class="dur-badge ${dur <= 0 ? 'bad' : ''}">${dur.toFixed(2)} ث</span>
+                    <button class="btn btn-sm" data-act="jump" data-i="${i}">▶</button>
+                    <button class="btn btn-sm" data-act="up" data-i="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
+                    <button class="btn btn-sm" data-act="down" data-i="${i}" ${i === state.scenes.length - 1 ? 'disabled' : ''}>↓</button>
+                    <button class="btn btn-sm btn-danger" data-act="del" data-i="${i}">✕</button>
+                  </div>
+                </div>
+                <div class="time-inputs">
+                  <span>من</span>
+                  <input type="number" step="0.1" min="0" data-act="start" data-i="${i}" value="${Number(s.start).toFixed(2)}" />
+                  <span>إلى</span>
+                  <input type="number" step="0.1" min="0" data-act="end" data-i="${i}" value="${Number(s.end).toFixed(2)}" />
+                  <span style="direction:ltr;">(${fmt(s.start)} → ${fmt(s.end)})</span>
+                </div>
+                <div class="split-row">
+                  <div class="tr-box">
+                    <div class="tr-box-label">🔀 انتقال بين هذه الصورة والتالية</div>
+                    <select class="mini-select" data-act="tr" data-i="${i}" style="width:100%;">${buildSimpleOpts(TRANSITIONS, s.tr || 'auto')}</select>
+                  </div>
+                  <div class="fx-box">
+                    <div class="fx-box-label">✨ تأثيرات وجو داخل اللقطة نفسها</div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                      <select class="mini-select" data-act="mood" data-i="${i}" style="flex:1;min-width:95px;">${buildSimpleOpts(MOODS, s.mood || 'auto')}</select>
+                      <button class="btn btn-sm ${s.fx.length ? 'btn-primary' : ''}" data-act="toggle-fx" data-i="${i}">✨ تأثيرات (${s.fx.length})</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="ctrl-strip" style="justify-content:space-between;">
+                  <span style="color:#67e8f9;font-size:11px;font-weight:600;">🎭 شخصيات وطبقات فوق هذه الصورة: ${s.layers.length}</span>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                    <button class="btn btn-sm ${hasLayer ? 'btn-cyan' : ''}" data-act="toggle-layer" data-i="${i}">🎭 إدارة الطبقات</button>
+                    <button class="btn btn-sm btn-ok" data-act="preview" data-i="${i}">👁 معاينة</button>
+                  </div>
+                </div>
+                ${fxOpen ? `
+                  <div class="fx-panel">
+                    <div class="chips">
+                      ${EFFECTS.map(([id, lbl]) => `
+                        <span class="chip ${s.fx.includes(id) ? 'on' : ''}" data-act="fx-chip" data-i="${i}" data-fx="${id}">${lbl}</span>
+                      `).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+                ${layerOpen ? `
+                  <div class="layer-panel">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                      <strong style="color:var(--cyan);font-size:11px;">شخصيات فوق الخلفية الثابتة (${esc(s.image)}) — العدد: ${s.layers.length}</strong>
+                      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        <button class="btn btn-sm btn-ok" data-act="preview" data-i="${i}">👁 معاينة حية</button>
+                        <button class="btn btn-sm btn-cyan" data-act="add-layer" data-i="${i}">+ إضافة شخصية أخرى</button>
+                        ${s.layers.length ? `<button class="btn btn-sm btn-danger" data-act="clear-layer" data-i="${i}">مسح الكل</button>` : ''}
+                      </div>
+                    </div>
+                    ${s.layers.length ? s.layers.map((ly, li) => `
+                      <div class="char-card">
+                        <div class="char-card-head">
+                          <strong style="color:#e0f2fe;font-size:11px;">شخصية #${li + 1}</strong>
+                          <button class="btn btn-sm btn-danger" data-act="del-layer" data-i="${i}" data-li="${li}">✕ حذف</button>
+                        </div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
+                          <select class="mini-select" data-act="l-group" data-i="${i}" data-li="${li}" style="max-width:170px;">
+                            <option value="">كل الصور المرفوعة</option>
+                            ${state.charGroups.map(g => `<option value="${esc(g.id)}" ${ly.charGroupId === g.id ? 'selected' : ''}>👤 ${esc(g.name)} (${(g.poses || []).length})</option>`).join('')}
+                          </select>
+                          <button class="btn btn-sm btn-cyan" data-act="upload-char" data-i="${i}" data-li="${li}">📤 رفع حركة هنا</button>
+                        </div>
+                        <div style="font-size:10px;color:#94a3b8;margin-bottom:4px;">اختر صورة واحدة أو عدة وضعيات بالترتيب (في <code>fade_step</code> يتبدّل بينها تلقائياً مع كل خطوة):</div>
+                        <div class="chips">
+                          ${getGroupPoseNames(ly.charGroupId, s.image).map(n => {
+                            const ord = ly.poses.indexOf(n);
+                            return `<span class="chip ${ord >= 0 ? 'pose-on' : ''}" data-act="pose-chip" data-i="${i}" data-li="${li}" data-pose="${esc(n)}" style="direction:ltr;">${ord >= 0 ? `${ord + 1}. ` : ''}${esc(n)}</span>`;
+                          }).join('') || '<span style="color:var(--muted);font-size:11px;">اضغط «📤 رفع حركة هنا» أو ارفعها من مجموعة الشخصية بالأعلى.</span>'}
+                        </div>
+                        ${renderInteractiveStage(s, ly, i, li, dur)}
+                        <div class="layer-grid" style="margin-top:8px;">
+                          <label style="grid-column:span 2;">نمط الحركة
+                            <select data-act="l-mode" data-i="${i}" data-li="${li}">
+                              ${LAYER_MODES.map(([id, lbl]) => `<option value="${id}" ${(ly.mode || 'fade_step') === id ? 'selected' : ''}>${lbl}</option>`).join('')}
+                            </select>
+                          </label>
+                          <label style="grid-column:span 2;">لون الخلفية المراد حذفه (key_color)
+                            <select data-act="l-kc" data-i="${i}" data-li="${li}">
+                              ${KEY_COLORS.map(([val, lbl]) => `<option value="${val}" ${(ly.key_color || '#00FF00').toUpperCase() === val.toUpperCase() ? 'selected' : ''}>${lbl}</option>`).join('')}
+                            </select>
+                          </label>
+                          <label>X من <input type="number" step="0.05" min="-0.2" max="1.2" data-act="l-x0" data-i="${i}" data-li="${li}" value="${ly.x_from}" /></label>
+                          <label>X إلى <input type="number" step="0.05" min="-0.2" max="1.2" data-act="l-x1" data-i="${i}" data-li="${li}" value="${ly.x_to}" /></label>
+                          <label>Y عمودي <input type="number" step="0.05" min="0.1" max="1.0" data-act="l-y" data-i="${i}" data-li="${li}" value="${ly.y != null ? ly.y : 0.58}" /></label>
+                          <label>حجم <input type="number" step="0.05" min="0.2" max="1.6" data-act="l-scale" data-i="${i}" data-li="${li}" value="${ly.scale}" /></label>
+                          <label>مدة الانتقال (ث) <span style="color:var(--muted);">(0=كل اللقطة)</span><input type="number" step="0.1" min="0" data-act="l-mdur" data-i="${i}" data-li="${li}" value="${ly.move_dur || 0}" /></label>
+                          <label>عدد الخطوات <span style="color:var(--muted);">(0=تلقائي)</span><input type="number" step="1" min="0" max="20" data-act="l-steps" data-i="${i}" data-li="${li}" value="${ly.steps || 0}" /></label>
+                          <label>تبديل الوضعية (ث) <input type="number" step="0.05" min="0.1" data-act="l-swap" data-i="${i}" data-li="${li}" value="${ly.swap_every}" /></label>
+                          <label style="display:flex;align-items:center;gap:5px;align-self:end;padding-bottom:4px;"><input type="checkbox" data-act="l-sway" data-i="${i}" data-li="${li}" ${ly.sway ? 'checked' : ''} /> تمايل وتنفّس</label>
+                        </div>
+                        ${renderStepPreview(ly, dur)}
+                      </div>
+                    `).join('') : '<div style="font-size:11px;color:var(--muted);padding:6px 0;">اضغط «+ إضافة شخصية أخرى» لإضافة شخصية فوق الخلفية.</div>'}
+                  </div>
+                ` : ''}
+                <textarea class="note-input" data-act="note" data-i="${i}" placeholder="ملاحظة اللقطة أو اضغط «📄 السيناريو» لإدراج جملة...">${esc(s.note || '')}</textarea>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderAll() { renderScript(); renderScenes(); save(); }
+
+      function setDrawer(open) {
+        state.drawerOpen = open;
+        el.scriptDrawer.classList.toggle('open', open);
+        el.btnToggleScript.classList.toggle('btn-primary', open);
+      }
+      el.btnToggleScript.addEventListener('click', () => setDrawer(!state.drawerOpen));
+      el.btnCloseDrawer.addEventListener('click', () => setDrawer(false));
+
+      el.btnPickAudio.addEventListener('click', () => el.audioInput.click());
+      el.btnPickImages.addEventListener('click', () => el.imagesInput.click());
+      el.btnAddGroup.addEventListener('click', () => {
+        const idx = state.charGroups.length + 1;
+        state.charGroups.push({ id: 'char_' + Date.now().toString(36).slice(-4) + '_' + idx, name: 'شخصية ' + idx, key_color: '#00FF00', poses: [] });
+        renderAll();
+        toast('أُضيفت مجموعة شخصية جديدة', 'ok');
+      });
+
+      el.groupsWrap.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-gact]');
+        if (!b) return;
+        const act = b.dataset.gact;
+        const gi = Number(b.dataset.gi);
+        const g = state.charGroups[gi];
+        if (!g) return;
+        if (act === 'g-upload') {
+          state.pendingGroupId = g.id;
+          state.pendingCharTarget = null;
+          el.charsInput.click();
+        } else if (act === 'g-del') {
+          state.charGroups.splice(gi, 1);
+          renderAll();
+        } else if (act === 'p-del') {
+          const pi = Number(b.dataset.pi);
+          if (!Number.isNaN(pi)) g.poses.splice(pi, 1);
+          renderAll();
+        }
+      });
+
+      el.groupsWrap.addEventListener('change', (e) => {
+        const t = e.target;
+        const act = t.dataset.gact;
+        const gi = Number(t.dataset.gi);
+        const g = state.charGroups[gi];
+        if (!g) return;
+        if (act === 'g-name') { g.name = t.value.trim() || g.name; renderAll(); }
+        else if (act === 'g-kc') { g.key_color = t.value; keyedCache.clear(); save(); }
+        else if (act === 'p-kc') {
+          const pi = Number(t.dataset.pi);
+          if (g.poses[pi]) { g.poses[pi].key_color = t.value; keyedCache.clear(); save(); }
+        }
+      });
+
+      el.btnPickChars.addEventListener('click', () => {
+        const g = ensureDefaultGroup();
+        state.pendingGroupId = g.id;
+        state.pendingCharTarget = null;
+        el.charsInput.click();
+      });
+      el.charsInput.addEventListener('change', (e) => {
+        const raw = Array.from(e.target.files || []);
+        const files = raw.filter(f => IMAGE_EXTS.test(f.name) || (f.type && f.type.startsWith('image/')));
+        if (!files.length) { toast('لم يتم اختيار صور شخصيات صالحة.', 'err'); e.target.value = ''; return; }
+        files.sort((a, b) => natSort(a.name, b.name));
+        const targetGroup = state.pendingGroupId ? findGroup(state.pendingGroupId) : (state.charGroups.length ? state.charGroups[0] : ensureDefaultGroup());
+        state.pendingGroupId = null;
+        files.forEach(f => {
+          if (state.characters.has(f.name)) URL.revokeObjectURL(state.characters.get(f.name));
+          state.characters.set(f.name, URL.createObjectURL(f));
+          if (targetGroup && !targetGroup.poses.some(p => p.name === f.name)) {
+            targetGroup.poses.push({ name: f.name, key_color: '' });
+          }
+        });
+        if (state.pendingCharTarget) {
+          const { i, li } = state.pendingCharTarget;
+          state.pendingCharTarget = null;
+          if (state.scenes[i]) {
+            if (!Array.isArray(state.scenes[i].layers)) state.scenes[i].layers = [];
+            if (!state.scenes[i].layers[li]) state.scenes[i].layers[li] = defaultLayer();
+            files.forEach(f => {
+              if (targetGroup && !state.scenes[i].layers[li].charGroupId) state.scenes[i].layers[li].charGroupId = targetGroup.id;
+              if (!state.scenes[i].layers[li].poses.includes(f.name)) state.scenes[i].layers[li].poses.push(f.name);
+            });
+            state.openLayerIdx = i;
+          }
+        }
+        renderAll();
+        toast(`تم رفع ${files.length} صورة شخصية للطبقات`, 'ok');
+        e.target.value = '';
+      });
+
+      el.btnPickScript.addEventListener('click', () => el.scriptJsonInput.click());
+
+      el.audioInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+        state.audioUrl = URL.createObjectURL(file);
+        state.audioName = file.name;
+        el.audioEl.src = state.audioUrl;
+        el.audioEl.load();
+        e.target.value = '';
+      });
+
+      el.audioEl.addEventListener('loadedmetadata', () => {
+        state.audioDuration = r2(el.audioEl.duration || 0);
+        el.seekSlider.max = Math.max(1, state.audioDuration);
+        renderStatus();
+        renderCharsBar(); save();
+        toast('تم تحميل الصوت (' + fmt(state.audioDuration) + ')', 'ok');
+      });
+      el.audioEl.addEventListener('play', () => { el.btnPlayPause.textContent = '⏸'; });
+      el.audioEl.addEventListener('pause', () => { el.btnPlayPause.textContent = '▶'; });
+
+      let seekingSlider = false;
+      el.audioEl.addEventListener('timeupdate', () => {
+        const t = el.audioEl.currentTime || 0;
+        el.curTime.textContent = fmt(t);
+        if (!seekingSlider) el.seekSlider.value = t;
+      });
+      el.seekSlider.addEventListener('input', () => {
+        seekingSlider = true;
+        const t = Number(el.seekSlider.value) || 0;
+        el.curTime.textContent = fmt(t);
+        if (state.audioUrl) el.audioEl.currentTime = t;
+      });
+      el.seekSlider.addEventListener('change', () => { seekingSlider = false; });
+
+      el.imagesInput.addEventListener('change', (e) => {
+        const raw = Array.from(e.target.files || []);
+        const files = raw.filter(f => IMAGE_EXTS.test(f.name) || (f.type && f.type.startsWith('image/')));
+        if (!files.length) { toast('لم يتم اختيار صور صالحة.', 'err'); e.target.value = ''; return; }
+        files.sort((a, b) => natSort(a.name, b.name));
+        files.forEach(f => {
+          if (state.images.has(f.name)) URL.revokeObjectURL(state.images.get(f.name));
+          state.images.set(f.name, URL.createObjectURL(f));
+        });
+        if (state.scenes.length === 0) {
+          let cursor = 0;
+          files.forEach(f => {
+            const dur = f.name === '0.png' ? 3.0 : 4.0;
+            state.scenes.push(normScene({ image: f.name, start: cursor, end: cursor + dur, note: f.name === '0.png' ? 'شاشة سوداء افتتاحية' : '' }));
+            cursor += dur;
+          });
+          state.activeIdx = 0;
+        }
+        renderAll();
+        toast(`تم رفع ${files.length} صورة مرتبة بالأسماء`, 'ok');
+        e.target.value = '';
+      });
+
+      el.scriptJsonInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(reader.result);
+            const rawScript = (data.tts && typeof data.tts.script === 'string') ? data.tts.script : (typeof data.script === 'string' ? data.script : '');
+            if (!rawScript.trim()) { toast('لم أجد حقل tts.script داخل الملف.', 'err'); return; }
+            state.title = data.title || (data.meta && data.meta.title) || state.title;
+            state.endQuote = data.end_quote || (data.meta && data.meta.end_quote) || state.endQuote;
+            const lines = rawScript.split(/\n+/).flatMap(p => p.split(/(?<=[.؟!…])\s+/)).map(s => s.trim()).filter(Boolean);
+            state.scriptLines = lines; state.usedLines.clear();
+            if (Array.isArray(data.characters) && data.characters.length) {
+              data.characters.forEach((c, idx) => {
+                const cid = String(c.id || ('char_' + (idx + 1))).trim();
+                const cname = String(c.name || cid).trim();
+                const ckc = String(c.key_color || '#00FF00').trim();
+                const existing = state.charGroups.find(g => g.id === cid || g.name === cname);
+                if (existing) {
+                  if (c.key_color) existing.key_color = ckc;
+                } else {
+                  state.charGroups.push({ id: cid, name: cname, key_color: ckc, poses: [] });
+                }
+              });
+            }
+            renderAll(); setDrawer(true);
+            toast(`تم تحميل السيناريو (${lines.length} جملة)`, 'ok');
+          } catch (err) { toast('خطأ في قراءة ملف JSON.', 'err'); }
+        };
+        reader.readAsText(file, 'utf-8'); e.target.value = '';
+      });
+
+      el.scriptBox.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-sline]');
+        if (!item) return;
+        const idx = Number(item.dataset.sline);
+        const text = state.scriptLines[idx];
+        if (!state.scenes.length) { toast('ارفع الصور أو أضف لقطة أولاً.', 'err'); return; }
+        const cur = state.scenes[state.activeIdx];
+        cur.note = cur.note ? (cur.note + ' ' + text) : text;
+        state.usedLines.add(idx);
+        renderAll(); toast(`أُضيفت للّقطة #${state.activeIdx}`, 'ok');
+      });
+
+      function togglePlay() {
+        if (!state.audioUrl) { toast('ارفع الصوت أولاً.', 'err'); return; }
+        if (el.audioEl.paused) el.audioEl.play().catch(() => {}); else el.audioEl.pause();
+      }
+      function jumpBy(delta) {
+        if (!state.audioUrl) return;
+        const next = Math.max(0, Math.min(state.audioDuration || 99999, (el.audioEl.currentTime || 0) + delta));
+        el.audioEl.currentTime = next; el.curTime.textContent = fmt(next); el.seekSlider.value = next;
+      }
+      el.btnPlayPause.addEventListener('click', togglePlay);
+      el.btnBack3.addEventListener('click', () => jumpBy(-3));
+      el.btnBack1.addEventListener('click', () => jumpBy(-1));
+      el.btnFwd1.addEventListener('click', () => jumpBy(1));
+      el.btnFwd3.addEventListener('click', () => jumpBy(3));
+      el.speedSel.addEventListener('change', () => { el.audioEl.playbackRate = Number(el.speedSel.value) || 1; });
+
+      el.btnAddZero.addEventListener('click', () => {
+        if (state.scenes.length && state.scenes[0].image === '0.png') { toast('مشهد السواد 0.png موجود بالفعل.', ''); return; }
+        state.scenes.unshift(normScene({ image: '0.png', start: 0, end: 3.0, note: 'شاشة سوداء افتتاحية' }));
+        if (state.scenes[1] && state.scenes[1].start < 3.0) {
+          state.scenes[1].start = 3.0;
+          if (state.scenes[1].end <= 3.0) state.scenes[1].end = 6.0;
+        }
+        state.activeIdx = 0; renderAll(); toast('أُضيف سواد 0.png (0.00 → 3.00ث)', 'ok');
+      });
+
+      el.btnAddScene.addEventListener('click', () => {
+        const lastEnd = state.scenes.length ? r2(state.scenes[state.scenes.length - 1].end) : 0;
+        state.scenes.push(normScene({ image: `${state.scenes.length}.png`, start: lastEnd, end: lastEnd + 3.0 }));
+        state.activeIdx = state.scenes.length - 1; renderAll();
+      });
+
+      el.btnAddLayerScene.addEventListener('click', () => {
+        const lastEnd = state.scenes.length ? r2(state.scenes[state.scenes.length - 1].end) : 0;
+        const firstBg = Array.from(state.images.keys()).find(n => n !== '0.png') || 'bg_1.png';
+        state.scenes.push(normScene({
+          image: firstBg, start: lastEnd, end: lastEnd + 5.0,
+          layers: [defaultLayer()]
+        }));
+        state.activeIdx = state.scenes.length - 1;
+        state.openLayerIdx = state.activeIdx;
+        renderAll();
+        toast('أُضيفت لقطة طبقات — اختر صور وضعيات الشخصية', 'ok');
+      });
+
+      el.btnCutNext.addEventListener('click', () => {
+        if (!state.scenes.length) { toast('ارفع الصور أو أضف لقطة أولاً.', 'err'); return; }
+        const now = r2(el.audioEl.currentTime || 0);
+        const cur = state.scenes[state.activeIdx];
+        if (now <= cur.start) { toast('تقدّم بالصوت بعد بداية اللقطة (' + fmt(cur.start) + ')', 'err'); return; }
+        cur.end = now;
+        if (state.activeIdx + 1 < state.scenes.length) {
+          state.activeIdx += 1;
+          state.scenes[state.activeIdx].start = now;
+          if (state.scenes[state.activeIdx].end <= now) state.scenes[state.activeIdx].end = r2(now + 3.0);
+        }
+        renderAll();
+        const row = document.getElementById('row_' + state.activeIdx);
+        if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toast(`✓ قُطعت عند ${fmt(now)}`, 'ok');
+      });
+
+      el.sceneList.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-act]');
+        if (btn) {
+          const act = btn.dataset.act;
+          const i = Number(btn.dataset.i);
+          if (Number.isNaN(i) || !state.scenes[i]) return;
+          if (act === 'jump') {
+            state.activeIdx = i;
+            if (state.audioUrl) { el.audioEl.currentTime = Math.max(0, state.scenes[i].start); el.seekSlider.value = el.audioEl.currentTime; }
+            renderScenes();
+          } else if (act === 'up' && i > 0) {
+            const a = state.scenes[i - 1], b = state.scenes[i];
+            const [s0, e0] = [a.start, a.end]; a.start = b.start; a.end = b.end; b.start = s0; b.end = e0;
+            state.scenes[i - 1] = b; state.scenes[i] = a; state.activeIdx = i - 1; renderAll();
+          } else if (act === 'down' && i < state.scenes.length - 1) {
+            const a = state.scenes[i], b = state.scenes[i + 1];
+            const [s0, e0] = [a.start, a.end]; a.start = b.start; a.end = b.end; b.start = s0; b.end = e0;
+            state.scenes[i] = b; state.scenes[i + 1] = a; state.activeIdx = i + 1; renderAll();
+          } else if (act === 'del') {
+            state.scenes.splice(i, 1); state.activeIdx = Math.max(0, Math.min(state.activeIdx, state.scenes.length - 1));
+            state.openFxIdx = null; state.openLayerIdx = null; renderAll();
+          } else if (act === 'toggle-fx') {
+            state.openFxIdx = (state.openFxIdx === i) ? null : i; renderScenes();
+          } else if (act === 'fx-chip') {
+            const fxId = btn.dataset.fx;
+            const list = state.scenes[i].fx;
+            const idx = list.indexOf(fxId);
+            if (idx >= 0) list.splice(idx, 1); else list.push(fxId);
+            renderAll();
+          } else if (act === 'upload-char') {
+            const targetLi = Number(btn.dataset.li) || 0;
+            const targetLayer = state.scenes[i] && state.scenes[i].layers ? state.scenes[i].layers[targetLi] : null;
+            state.pendingGroupId = (targetLayer && targetLayer.charGroupId) ? targetLayer.charGroupId : null;
+            state.pendingCharTarget = { i, li: targetLi };
+            el.charsInput.click();
+          } else if (act === 'preview') {
+            openScenePreview(i);
+          } else if (act === 'toggle-layer') {
+            if (!Array.isArray(state.scenes[i].layers)) state.scenes[i].layers = [];
+            if (!state.scenes[i].layers.length) {
+              state.scenes[i].layers.push(defaultLayer());
+              state.openLayerIdx = i;
+            } else {
+              state.openLayerIdx = (state.openLayerIdx === i) ? null : i;
+            }
+            renderAll();
+          } else if (act === 'add-layer') {
+            if (!Array.isArray(state.scenes[i].layers)) state.scenes[i].layers = [];
+            state.scenes[i].layers.push(defaultLayer());
+            state.openLayerIdx = i;
+            renderAll();
+          } else if (act === 'del-layer') {
+            const li = Number(btn.dataset.li);
+            if (Array.isArray(state.scenes[i].layers) && !Number.isNaN(li)) {
+              state.scenes[i].layers.splice(li, 1);
+            }
+            renderAll();
+          } else if (act === 'clear-layer') {
+            state.scenes[i].layers = [];
+            if (state.openLayerIdx === i) state.openLayerIdx = null;
+            renderAll();
+          } else if (act === 'pose-chip') {
+            const pose = btn.dataset.pose;
+            const li = Number(btn.dataset.li) || 0;
+            if (!Array.isArray(state.scenes[i].layers)) state.scenes[i].layers = [];
+            if (!state.scenes[i].layers[li]) state.scenes[i].layers[li] = defaultLayer();
+            const list = state.scenes[i].layers[li].poses;
+            const idx = list.indexOf(pose);
+            if (idx >= 0) list.splice(idx, 1); else list.push(pose);
+            renderAll();
+          }
+          return;
+        }
+        const row = e.target.closest('[data-select]');
+        if (row) {
+          const i = Number(row.dataset.select);
+          if (!Number.isNaN(i) && i !== state.activeIdx) {
+            state.activeIdx = i;
+            document.querySelectorAll('.scene-row').forEach(r => r.classList.remove('active'));
+            row.classList.add('active'); renderStatus();
+          }
+        }
+      });
+
+      el.sceneList.addEventListener('change', (e) => {
+        const t = e.target; const act = t.dataset.act; const i = Number(t.dataset.i);
+        if (Number.isNaN(i) || !state.scenes[i]) return;
+        const sc = state.scenes[i];
+        if (act === 'img') { sc.image = t.value; renderAll(); }
+        else if (act === 'start') { sc.start = r2(Math.max(0, Number(t.value) || 0)); renderAll(); }
+        else if (act === 'end') { sc.end = r2(Math.max(0, Number(t.value) || 0)); renderAll(); }
+        else if (act === 'tr') { sc.tr = t.value; save(); }
+        else if (act === 'mood') { sc.mood = t.value; save(); }
+        else if (act.startsWith('l-')) {
+          const li = Number(t.dataset.li) || 0;
+          const ly = (Array.isArray(sc.layers) && sc.layers[li]) ? sc.layers[li] : null;
+          if (!ly) return;
+          if (act === 'l-group') {
+            ly.charGroupId = t.value;
+            const g = findGroup(t.value);
+            if (g && g.key_color) ly.key_color = g.key_color;
+            keyedCache.clear();
+            renderAll();
+          }
+          else if (act === 'l-mode') { ly.mode = t.value; renderAll(); }
+          else if (act === 'l-kc') { ly.key_color = t.value; keyedCache.clear(); renderAll(); }
+          else if (act === 'l-swap') { ly.swap_every = r2(Math.max(0.1, Number(t.value) || 0.45)); renderAll(); }
+          else if (act === 'l-x0') { ly.x_from = r2(Number(t.value) || 0); renderAll(); }
+          else if (act === 'l-x1') { ly.x_to = r2(Number(t.value) || 0); renderAll(); }
+          else if (act === 'l-y') { ly.y = r2(Math.max(0.1, Math.min(1.0, Number(t.value) || 0.58))); renderAll(); }
+          else if (act === 'l-scale') { ly.scale = r2(Math.max(0.2, Number(t.value) || 0.85)); save(); }
+          else if (act === 'l-mdur') { ly.move_dur = r2(Math.max(0, Number(t.value) || 0)); renderAll(); }
+          else if (act === 'l-steps') { ly.steps = Math.max(0, Math.min(20, Math.round(Number(t.value) || 0))); renderAll(); }
+          else if (act === 'l-sway') { ly.sway = t.checked; save(); }
+        }
+      });
+
+      el.sceneList.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.dataset.act === 'note') {
+          const i = Number(t.dataset.i);
+          if (state.scenes[i]) { state.scenes[i].note = t.value; save(); }
+        }
+      });
+
+      // COMPACT Export: 1 line per scene -> ~110 lines for 100 scenes instead of ~900!
+      el.btnExport.addEventListener('click', () => {
+        if (!state.scenes.length) { toast('لا توجد لقطات لتصديرها.', 'err'); return; }
+        const meta = {
+          title: state.title || 'مشروع جديد',
+          audio_file: state.audioName,
+          audio_duration: state.audioDuration,
+          end_quote: state.endQuote
+        };
+        if (state.charGroups.length) {
+          meta.characters = state.charGroups.map(g => ({
+            id: g.id, name: g.name, key_color: g.key_color || '#00FF00',
+            poses: (g.poses || []).map(p => p.name)
+          }));
+        }
+        const sceneLines = state.scenes.map((s, i) => {
+          const o = { img: s.image, start: r2(s.start), end: r2(s.end), d: r2(s.end - s.start) };
+          if (s.mood && s.mood !== 'auto') o.m = s.mood;
+          if (s.tr && s.tr !== 'auto') o.tr = s.tr;
+          if (s.fx && s.fx.length) o.fx = s.fx;
+          if (Array.isArray(s.layers) && s.layers.length) {
+            const valid = s.layers.filter(ly => ly && Array.isArray(ly.poses) && ly.poses.length);
+            if (valid.length) {
+              o.layers = valid.map(ly => {
+                const info = calcStepsInfo(ly, r2(s.end - s.start));
+                const g = ly.charGroupId ? findGroup(ly.charGroupId) : null;
+                const lObj = {
+                  poses: ly.poses,
+                  mode: ly.mode || 'fade_step',
+                  key_color: (g && g.key_color) ? g.key_color : (ly.key_color || '#00FF00'),
+                  x: [r2(ly.x_from), r2(ly.x_to)],
+                  scale: r2(ly.scale)
+                };
+                if (g) lObj.char = g.id;
+                const overrides = {};
+                ly.poses.forEach(pn => {
+                  const eff = resolvePoseKeyColor(ly, pn);
+                  if (eff && eff.toUpperCase() !== lObj.key_color.toUpperCase()) overrides[pn] = eff;
+                });
+                if (Object.keys(overrides).length) lObj.pose_key_colors = overrides;
+                if (r2(ly.y != null ? ly.y : 0.58) !== 0.58) lObj.y = r2(ly.y);
+                if (ly.move_dur > 0) lObj.move_dur = r2(ly.move_dur);
+                if (lObj.mode === 'fade_step') lObj.steps = info.effective;
+                if (lObj.mode === 'pose_swap') lObj.swap_every = r2(ly.swap_every);
+                lObj.sway = ly.sway !== false;
+                return lObj;
+              });
+            }
+          }
+          if (s.note && s.note.trim()) o.note = s.note.trim();
+          return '    ' + JSON.stringify(o);
+        });
+        const compactJson = `{\n  "meta": ${JSON.stringify(meta)},\n  "scenes": [\n${sceneLines.join(',\n')}\n  ]\n}\n`;
+        const blob = new Blob([compactJson], { type: 'application/json;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'manual_sync.json';
+        a.click();
+        toast(`تم تصدير manual_sync.json (${sceneLines.length + 5} سطراً فقط!)`, 'ok');
+      });
+
+      el.btnWipeAll.addEventListener('click', () => el.wipeModal.classList.add('open'));
+      el.btnCancelWipe.addEventListener('click', () => el.wipeModal.classList.remove('open'));
+      el.btnConfirmWipe.addEventListener('click', () => {
+        if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+        state.images.forEach(u => URL.revokeObjectURL(u)); state.characters.forEach(u => URL.revokeObjectURL(u)); state.characters.clear(); state.charGroups = []; keyedCache.clear(); loadedImgs.clear();
+        state.title = ''; state.endQuote = ''; state.audioName = ''; state.audioDuration = 0; state.audioUrl = '';
+        state.scriptLines = []; state.usedLines.clear(); state.images.clear(); state.charGroups = []; state.scenes = [];
+        state.activeIdx = 0; state.openFxIdx = null; state.openLayerIdx = null; setDrawer(false);
+        el.audioEl.removeAttribute('src'); el.audioEl.load();
+        el.curTime.textContent = '00:00.00'; el.seekSlider.value = 0;
+        try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(LEGACY_STORE_KEY); } catch (e) {}
+        el.wipeModal.classList.remove('open'); renderAll();
+        toast('تم تصفير المشروع بالكامل!', 'ok');
+      });
+
+      el.btnImportSync.addEventListener('click', () => el.importSyncInput.click());
+      el.importSyncInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(reader.result);
+            if (!Array.isArray(data.scenes) || !data.scenes.length) { toast('الملف لا يحتوي على scenes صالحة.', 'err'); return; }
+            if (data.meta) {
+              state.title = data.meta.title || state.title;
+              state.endQuote = data.meta.end_quote || state.endQuote;
+              if (data.meta.audio_file && !state.audioName) state.audioName = data.meta.audio_file;
+              if (data.meta.audio_duration && !state.audioDuration) state.audioDuration = Number(data.meta.audio_duration) || 0;
+            }
+            state.scenes = data.scenes.map(sc => normScene({
+              image: sc.image || sc.img,
+              start: sc.start,
+              end: sc.end,
+              duration: sc.duration || sc.d,
+              mood: sc.mood || sc.m,
+              tr: sc.tr || sc.transition_out,
+              fx: sc.fx || sc.effects,
+              note: sc.note,
+              layers: Array.isArray(sc.layers) ? sc.layers : (sc.layer ? [sc.layer] : [])
+            }));
+            state.activeIdx = 0; renderAll();
+            toast(`تم استيراد ${state.scenes.length} لقطة!`, 'ok');
+          } catch (err) { toast('خطأ في قراءة manual_sync.json.', 'err'); }
+        };
+        reader.readAsText(file, 'utf-8'); e.target.value = '';
+      });
+
+      let allowLeave = false;
+      function armBackGuard() {
+        try { if (history.state !== 'sync_guard') history.pushState('sync_guard', '', window.location.href); } catch (err) {}
+      }
+      armBackGuard();
+      window.addEventListener('popstate', () => {
+        if (allowLeave || state.scenes.length === 0) return;
+        el.leaveModal.classList.add('open'); armBackGuard();
+      });
+      el.btnStayHere.addEventListener('click', () => el.leaveModal.classList.remove('open'));
+      el.btnLeaveNow.addEventListener('click', () => { allowLeave = true; el.leaveModal.classList.remove('open'); history.go(-2); });
+      window.addEventListener('beforeunload', (e) => {
+        if (allowLeave || state.scenes.length === 0) return;
+        e.preventDefault(); e.returnValue = '';
+      });
+
+
+      // === Interactive Stage Dragging (touch + mouse) for x_from, x_to, y ===
+      let activeDrag = null;
+      el.sceneList.addEventListener('pointerdown', (e) => {
+        const handle = e.target.closest('.stage-handle');
+        if (!handle) return;
+        const box = handle.closest('.stage-box');
+        if (!box) return;
+        e.preventDefault(); e.stopPropagation();
+        activeDrag = {
+          box,
+          si: Number(box.dataset.i),
+          li: Number(box.dataset.li),
+          which: handle.dataset.handle,
+          handle
+        };
+        try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      el.sceneList.addEventListener('pointermove', (e) => {
+        if (!activeDrag) return;
+        e.preventDefault();
+        const rect = activeDrag.box.getBoundingClientRect();
+        const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        const ny = Math.max(0.08, Math.min(0.95, (e.clientY - rect.top) / Math.max(1, rect.height)));
+        const sc = state.scenes[activeDrag.si];
+        const ly = sc && Array.isArray(sc.layers) ? sc.layers[activeDrag.li] : null;
+        if (!ly) return;
+        if (activeDrag.which === 'from') ly.x_from = r2(nx);
+        else ly.x_to = r2(nx);
+        ly.y = r2(ny);
+        activeDrag.handle.style.left = (nx * 100).toFixed(1) + '%';
+        activeDrag.handle.style.top = (ny * 100).toFixed(1) + '%';
+      });
+      function endStageDrag() {
+        if (!activeDrag) return;
+        activeDrag = null;
+        renderAll();
+      }
+      el.sceneList.addEventListener('pointerup', endStageDrag);
+      el.sceneList.addEventListener('pointercancel', endStageDrag);
+
+
+  
+      // === Live Scene Preview (edge flood-fill chroma keying) ===
+      const pvModal = document.getElementById('previewModal');
+      const pvCanvas = document.getElementById('pvCanvas');
+      const pvCtx = pvCanvas.getContext('2d');
+      const pvTitle = document.getElementById('pvTitle');
+      const pvSeek = document.getElementById('pvSeek');
+      const pvTime = document.getElementById('pvTime');
+      const btnPvPlay = document.getElementById('btnPvPlay');
+      const btnPvRestart = document.getElementById('btnPvRestart');
+      const btnClosePreview = document.getElementById('btnClosePreview');
+
+      const keyedCache = new Map();
+      const loadedImgs = new Map();
+      let pvRaf = null, pvPlaying = false, pvIdx = -1, pvT = 0, pvLastTs = 0;
+
+      function parseHexRgb(hex) {
+        if (!hex || hex === 'none') return null;
+        const h = hex.replace('#', '').trim();
+        if (h.length !== 6) return null;
+        return [parseInt(h.slice(0,2), 16), parseInt(h.slice(2,4), 16), parseInt(h.slice(4,6), 16)];
+      }
+
+      function loadImgEl(name) {
+        const url = getImgUrl(name);
+        if (!url) return Promise.resolve(null);
+        if (loadedImgs.has(url)) return loadedImgs.get(url);
+        const p = new Promise(res => {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => res(im);
+          im.onerror = () => res(null);
+          im.src = url;
+        });
+        loadedImgs.set(url, p);
+        return p;
+      }
+
+      function getKeyedCanvas(name, imgEl, keyColor) {
+        if (!imgEl) return null;
+        if (!keyColor || keyColor === 'none') return imgEl;
+        const cacheKey = name + '|' + keyColor.toUpperCase();
+        if (keyedCache.has(cacheKey)) return keyedCache.get(cacheKey);
+        const rgb = parseHexRgb(keyColor);
+        if (!rgb) return imgEl;
+        const [kr, kg, kb] = rgb;
+        const maxSide = 480;
+        const sc = Math.min(1, maxSide / Math.max(imgEl.width, imgEl.height));
+        const cw = Math.max(1, Math.round(imgEl.width * sc));
+        const ch = Math.max(1, Math.round(imgEl.height * sc));
+        const off = document.createElement('canvas');
+        off.width = cw; off.height = ch;
+        const octx = off.getContext('2d');
+        octx.drawImage(imgEl, 0, 0, cw, ch);
+        const imgData = octx.getImageData(0, 0, cw, ch);
+        const d = imgData.data;
+        const visited = new Uint8Array(cw * ch);
+        const stack = [];
+        const tol = 115; // RGB Euclidean threshold
+        const distAt = (idx) => {
+          const p = idx * 4;
+          const dr = d[p] - kr, dg = d[p+1] - kg, db = d[p+2] - kb;
+          return Math.sqrt(dr*dr + dg*dg + db*db);
+        };
+        const pushIf = (x, y) => {
+          if (x < 0 || y < 0 || x >= cw || y >= ch) return;
+          const idx = y * cw + x;
+          if (visited[idx]) return;
+          if (distAt(idx) <= tol) { visited[idx] = 1; stack.push(idx); }
+        };
+        for (let x = 0; x < cw; x++) { pushIf(x, 0); pushIf(x, ch - 1); }
+        for (let y = 0; y < ch; y++) { pushIf(0, y); pushIf(cw - 1, y); }
+        while (stack.length) {
+          const idx = stack.pop();
+          const p = idx * 4;
+          const dist = distAt(idx);
+          if (dist < tol * 0.72) d[p+3] = 0;
+          else d[p+3] = Math.round(d[p+3] * ((dist - tol * 0.72) / (tol * 0.28)));
+          const x = idx % cw, y = (idx - x) / cw;
+          pushIf(x+1, y); pushIf(x-1, y); pushIf(x, y+1); pushIf(x, y-1);
+        }
+        octx.putImageData(imgData, 0, 0);
+        keyedCache.set(cacheKey, off);
+        return off;
+      }
+
+      function drawPreviewFrame() {
+        const sc = state.scenes[pvIdx];
+        if (!sc) return;
+        const W = pvCanvas.width, H = pvCanvas.height;
+        const dur = Math.max(0.5, r2((Number(sc.end) || 0) - (Number(sc.start) || 0)));
+        pvCtx.fillStyle = '#090c14';
+        pvCtx.fillRect(0, 0, W, H);
+        // Background
+        const bgUrl = getImgUrl(sc.image);
+        const bgP = bgUrl ? loadedImgs.get(bgUrl) : null;
+        if (bgP && bgP._el) {
+          const im = bgP._el;
+          const ar = im.width / im.height, car = W / H;
+          let dw = W, dh = H;
+          if (ar > car) { dh = H; dw = H * ar; } else { dw = W; dh = W / ar; }
+          const z = 1 + (pvT / dur) * 0.06;
+          dw *= z; dh *= z;
+          pvCtx.drawImage(im, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
+        }
+        // Layers
+        const layers = Array.isArray(sc.layers) ? sc.layers : [];
+        for (const ly of layers) {
+          if (!ly.poses || !ly.poses.length) continue;
+          const mode = ly.mode || 'fade_step';
+          const moveDur = (ly.move_dur && ly.move_dur > 0) ? ly.move_dur : dur;
+          const x0 = Number(ly.x_from != null ? ly.x_from : 0.2);
+          const x1 = Number(ly.x_to != null ? ly.x_to : 0.7);
+          const cy = H * Number(ly.y != null ? ly.y : 0.58);
+          const scale = Number(ly.scale != null ? ly.scale : 0.85);
+          const sway = ly.sway !== false;
+          const ang = sway ? Math.sin(pvT * 2.2) * 0.025 : 0;
+          const bob = sway ? Math.sin(pvT * 3.1) * H * 0.008 : 0;
+          const drawPose = (pName, px, alpha) => {
+            const pUrl = getImgUrl(pName);
+            const rec = pUrl ? loadedImgs.get(pUrl) : null;
+            if (!rec || !rec._el || alpha <= 0.01) return;
+            const src = getKeyedCanvas(pName, rec._el, resolvePoseKeyColor(ly, pName));
+            if (!src) return;
+            const dh = H * scale;
+            const dw = dh * (src.width / src.height);
+            pvCtx.save();
+            pvCtx.globalAlpha = Math.max(0, Math.min(1, alpha));
+            pvCtx.translate(px, cy + bob);
+            pvCtx.rotate(ang);
+            pvCtx.drawImage(src, -dw * 0.5, -dh * 0.5, dw, dh);
+            pvCtx.restore();
+          };
+          if (mode === 'fade_step') {
+            const info = calcStepsInfo(ly, dur);
+            if (pvT >= moveDur) drawPose(ly.poses[(info.effective - 1) % ly.poses.length], W * x1, 1);
+            else {
+              const sDur = moveDur / info.effective;
+              const k = Math.min(info.effective - 1, Math.floor(pvT / sDur));
+              const st = (pvT - k * sDur) / sDur;
+              const tp = info.effective <= 1 ? 1 : k / (info.effective - 1);
+              const px = W * (x0 + (x1 - x0) * tp);
+              let a = 1;
+              if (k === 0 && st < 0.25) a = st / 0.25;
+              else if (k === info.effective - 1 && st > 0.75) a = 1;
+              else if (st < 0.22) a = st / 0.22;
+              else if (st > 0.78) a = (1 - st) / 0.22;
+              const poseForStep = ly.poses[k % ly.poses.length];
+              drawPose(poseForStep, px, a);
+            }
+          } else if (mode === 'pose_swap') {
+            const u = Math.min(1, pvT / Math.max(0.05, moveDur));
+            const px = W * (x0 + (x1 - x0) * u);
+            const sw = Math.max(0.12, ly.swap_every || 0.45);
+            const raw = pvT / sw;
+            const cur = Math.floor(raw) % ly.poses.length;
+            const nxt = (cur + 1) % ly.poses.length;
+            const fr = raw - Math.floor(raw);
+            if (ly.poses.length > 1 && fr > 0.72) {
+              const f = (fr - 0.72) / 0.28;
+              drawPose(ly.poses[cur], px, 1 - f);
+              drawPose(ly.poses[nxt], px, f);
+            } else drawPose(ly.poses[cur], px, 1);
+          } else {
+            const u = Math.min(1, pvT / Math.max(0.05, moveDur));
+            drawPose(ly.poses[0], W * (x0 + (x1 - x0) * u), 1);
+          }
+        }
+        // Simple vignette preview if enabled
+        if (sc.fx && sc.fx.includes('vignette')) {
+          const g = pvCtx.createRadialGradient(W*0.5, H*0.5, W*0.28, W*0.5, H*0.5, W*0.65);
+          g.addColorStop(0, 'rgba(0,0,0,0)');
+          g.addColorStop(1, 'rgba(0,0,0,0.58)');
+          pvCtx.fillStyle = g;
+          pvCtx.fillRect(0, 0, W, H);
+        }
+        pvSeek.value = pvT;
+        pvTime.textContent = pvT.toFixed(2) + 's / ' + dur.toFixed(2) + 's';
+      }
+
+      function pvLoop(ts) {
+        if (!pvPlaying) return;
+        if (!pvLastTs) pvLastTs = ts;
+        const dt = Math.min(0.1, (ts - pvLastTs) / 1000);
+        pvLastTs = ts;
+        const sc = state.scenes[pvIdx];
+        const dur = sc ? Math.max(0.5, r2((Number(sc.end) || 0) - (Number(sc.start) || 0))) : 4;
+        pvT += dt;
+        if (pvT > dur) pvT = 0;
+        drawPreviewFrame();
+        pvRaf = requestAnimationFrame(pvLoop);
+      }
+
+      async function openScenePreview(idx) {
+        const sc = state.scenes[idx];
+        if (!sc) return;
+        pvIdx = idx;
+        const dur = Math.max(0.5, r2((Number(sc.end) || 0) - (Number(sc.start) || 0)));
+        pvTitle.textContent = `معاينة اللقطة #${idx + 1} — ${sc.image} (${dur}ث)`;
+        pvSeek.max = dur;
+        pvT = 0; pvLastTs = 0;
+        pvModal.classList.add('open');
+        const names = [sc.image, ...(sc.layers || []).flatMap(l => l.poses || [])].filter(Boolean);
+        await Promise.all(names.map(async n => {
+          const url = getImgUrl(n);
+          if (!url) return;
+          const elImg = await loadImgEl(n);
+          const p = loadedImgs.get(url);
+          if (p) p._el = elImg;
+        }));
+        pvPlaying = true;
+        btnPvPlay.textContent = '⏸ إيقاف';
+        drawPreviewFrame();
+        if (pvRaf) cancelAnimationFrame(pvRaf);
+        pvRaf = requestAnimationFrame(pvLoop);
+      }
+
+      function closeScenePreview() {
+        pvPlaying = false;
+        if (pvRaf) cancelAnimationFrame(pvRaf);
+        pvModal.classList.remove('open');
+      }
+
+      btnClosePreview.addEventListener('click', closeScenePreview);
+      pvModal.addEventListener('click', (e) => { if (e.target === pvModal) closeScenePreview(); });
+      btnPvPlay.addEventListener('click', () => {
+        pvPlaying = !pvPlaying;
+        btnPvPlay.textContent = pvPlaying ? '⏸ إيقاف' : '▶ تشغيل';
+        if (pvPlaying) { pvLastTs = 0; pvRaf = requestAnimationFrame(pvLoop); }
+      });
+      btnPvRestart.addEventListener('click', () => { pvT = 0; drawPreviewFrame(); });
+      pvSeek.addEventListener('input', () => { pvT = Number(pvSeek.value) || 0; drawPreviewFrame(); });
+
+      // === Android StoryLoom SyncToolScreen Bridge Hooks ===
+      window.SL_HAS_PROJECT = function() {
+        return state.scenes.length > 0 || !!state.audioName || !!state.title || state.characters.size > 0 || state.charGroups.length > 0;
+      };
+      window.SL_WIPE_ALL = function() {
+        try { if (state.audioUrl) URL.revokeObjectURL(state.audioUrl); } catch (_) {}
+        try { state.images.forEach(u => URL.revokeObjectURL(u)); state.characters.forEach(u => URL.revokeObjectURL(u)); state.characters.clear(); } catch (_) {}
+        try { keyedCache.clear(); loadedImgs.clear(); } catch (_) {}
+        state.title = ''; state.endQuote = ''; state.audioName = ''; state.audioDuration = 0; state.audioUrl = '';
+        state.images.clear(); state.charGroups = []; state.scenes = []; state.scriptLines = []; state.usedLines.clear();
+        state.activeIdx = 0; state.openFxIdx = null; state.openLayerIdx = null;
+        try { localStorage.removeItem(STORE_KEY); localStorage.clear(); sessionStorage.clear(); } catch (_) {}
+        renderAll();
+        return 'WIPED';
+      };
+
+
+      load(); renderAll();
+
+    })();
+  </script>
+
+  <div class="pv-modal" id="previewModal">
+    <div class="pv-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <strong id="pvTitle" style="color:#bae6fd;font-size:13px;">معاينة اللقطة</strong>
+        <button class="btn btn-sm btn-danger" id="btnClosePreview">✕ إغلاق</button>
+      </div>
+      <canvas class="pv-canvas" id="pvCanvas" width="960" height="540"></canvas>
+      <div class="pv-controls">
+        <button class="btn btn-sm btn-ok" id="btnPvPlay">⏸ إيقاف</button>
+        <button class="btn btn-sm" id="btnPvRestart">↺ إعادة</button>
+        <input type="range" id="pvSeek" min="0" max="5" step="0.02" value="0" />
+        <span id="pvTime" style="direction:ltr;font-variant-numeric:tabular-nums;">0.00s</span>
+      </div>
+      <div style="font-size:11px;color:#94a3b8;margin-top:6px;">
+        معاينة حية للخلفية والشخصيات بعد إزالة لون الكروما (مع حماية الرأس والملابس البيضاء من الحواف فقط).
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
