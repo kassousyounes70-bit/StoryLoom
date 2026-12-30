@@ -349,6 +349,52 @@ object FacelessCinemaNativeRenderer {
         }
     }
 
+    private fun polylineLength(pts: List<Pair<Float, Float>>): Float {
+        var total = 0f
+        for (i in 1 until pts.size) {
+            val dx = pts[i].first - pts[i - 1].first
+            val dy = pts[i].second - pts[i - 1].second
+            total += sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+        }
+        return total
+    }
+
+    private fun samplePolyline(pts: List<Pair<Float, Float>>, tRaw: Float): Pair<Float, Float> {
+        if (pts.isEmpty()) return 0.5f to 0.58f
+        if (pts.size == 1) return pts[0]
+        val t = clamp(tRaw, 0f, 1f)
+        val total = polylineLength(pts)
+        if (total <= 0.0001f) return pts[0]
+        val target = total * t
+        var acc = 0f
+        for (i in 1 until pts.size) {
+            val dx = pts[i].first - pts[i - 1].first
+            val dy = pts[i].second - pts[i - 1].second
+            val seg = sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+            if (acc + seg >= target || i == pts.size - 1) {
+                val u = if (seg <= 0.0001f) 0f else clamp((target - acc) / seg, 0f, 1f)
+                return (pts[i - 1].first + dx * u) to (pts[i - 1].second + dy * u)
+            }
+            acc += seg
+        }
+        return pts.last()
+    }
+
+    private fun readLayerPath(layer: JSONObject, x0: Float, x1: Float, yNorm: Float): List<Pair<Float, Float>> {
+        val pArr = layer.optJSONArray("path")
+        if (pArr != null && pArr.length() >= 2) {
+            val list = ArrayList<Pair<Float, Float>>(pArr.length())
+            for (i in 0 until pArr.length()) {
+                val pt = pArr.optJSONArray(i) ?: continue
+                if (pt.length() >= 2) {
+                    list.add(pt.optDouble(0, 0.5).toFloat() to pt.optDouble(1, yNorm.toDouble()).toFloat())
+                }
+            }
+            if (list.size >= 2) return list
+        }
+        return listOf(x0 to yNorm, x1 to yNorm)
+    }
+
     private fun calcAutoSteps(dist: Float, dur: Double): Int {
         val byDist = max(2, (dist / 0.16f).roundToInt())
         val maxByTime = max(2, floor(dur / 0.45).toInt())
@@ -521,17 +567,18 @@ object FacelessCinemaNativeRenderer {
 
                     val swayAngle = if (sway) (sin(localT * 2.2) * 1.4).toFloat() else 0f
                     val bobY = if (sway) (sin(localT * 3.1) * h * 0.008).toFloat() else 0f
-                    val cy = h * yNorm
+                    val pts = readLayerPath(layer, x0, x1, yNorm)
+                    val totalPathDist = polylineLength(pts)
 
                     when (mode) {
                         "fade_step" -> {
                             val manualSteps = layer.optInt("steps", 0)
-                            val steps = if (manualSteps > 0) manualSteps.coerceIn(1, 20) else calcAutoSteps(abs(x1 - x0), moveDur)
+                            val steps = if (manualSteps > 0) manualSteps.coerceIn(1, 20) else calcAutoSteps(totalPathDist, moveDur)
                             if (localT >= moveDur) {
-                                // Stay gently at destination on the final alternating pose
                                 val finalPose = posesList[(steps - 1) % posesList.size]
                                 val bmp = bmpCache.get(finalPose, keyColorForPose(finalPose)) ?: continue
-                                drawPoseBitmap(canvas, bmp, w * x1, cy, scale, 255, swayAngle, bobY)
+                                val endPt = pts.last()
+                                drawPoseBitmap(canvas, bmp, w * endPt.first, h * endPt.second, scale, 255, swayAngle, bobY)
                             } else {
                                 val stepDur = moveDur / steps
                                 val k = floor(localT / stepDur).toInt().coerceIn(0, steps - 1)
@@ -539,8 +586,7 @@ object FacelessCinemaNativeRenderer {
                                 val bmp = bmpCache.get(stepPose, keyColorForPose(stepPose)) ?: continue
                                 val st = ((localT - k * stepDur) / stepDur).toFloat().coerceIn(0f, 1f)
                                 val tPos = if (steps <= 1) 1f else k.toFloat() / (steps - 1).toFloat()
-                                val px = w * lerp(x0, x1, tPos)
-                                // Smooth fade-in -> hold -> fade-out envelope per step
+                                val sp = samplePolyline(pts, tPos)
                                 val alphaF = when {
                                     k == 0 && st < 0.25f -> st / 0.25f
                                     k == steps - 1 && st > 0.75f -> 1f
@@ -548,12 +594,14 @@ object FacelessCinemaNativeRenderer {
                                     st > 0.78f -> (1f - st) / 0.22f
                                     else -> 1f
                                 }
-                                drawPoseBitmap(canvas, bmp, px, cy, scale, (alphaF * 255).toInt(), swayAngle, bobY)
+                                drawPoseBitmap(canvas, bmp, w * sp.first, h * sp.second, scale, (alphaF * 255).toInt(), swayAngle, bobY)
                             }
                         }
                         "pose_swap" -> {
                             val uMove = easeInOut((localT / max(0.05, moveDur)).toFloat())
-                            val px = w * lerp(x0, x1, uMove)
+                            val sp = samplePolyline(pts, uMove)
+                            val px = w * sp.first
+                            val py = h * sp.second
                             val rawIdx = localT / swapEvery
                             val curP = floor(rawIdx).toInt() % posesList.size
                             val nxtP = (curP + 1) % posesList.size
@@ -563,17 +611,17 @@ object FacelessCinemaNativeRenderer {
                             val bNxt = if (posesList.size > 1) bmpCache.get(posesList[nxtP], keyColorForPose(posesList[nxtP])) else null
                             if (posesList.size > 1 && bNxt != null && frac > (1f - fadeBand)) {
                                 val f = clamp((frac - (1f - fadeBand)) / fadeBand, 0f, 1f)
-                                if (bCur != null) drawPoseBitmap(canvas, bCur, px, cy, scale, ((1f - f) * 255).toInt(), swayAngle, bobY)
-                                drawPoseBitmap(canvas, bNxt, px, cy, scale, (f * 255).toInt(), swayAngle, bobY)
+                                if (bCur != null) drawPoseBitmap(canvas, bCur, px, py, scale, ((1f - f) * 255).toInt(), swayAngle, bobY)
+                                drawPoseBitmap(canvas, bNxt, px, py, scale, (f * 255).toInt(), swayAngle, bobY)
                             } else if (bCur != null) {
-                                drawPoseBitmap(canvas, bCur, px, cy, scale, 255, swayAngle, bobY)
+                                drawPoseBitmap(canvas, bCur, px, py, scale, 255, swayAngle, bobY)
                             }
                         }
                         else -> { // "glide"
                             val bmp = bmpCache.get(posesList[0], keyColorForPose(posesList[0])) ?: continue
                             val uMove = easeInOut((localT / max(0.05, moveDur)).toFloat())
-                            val px = w * lerp(x0, x1, uMove)
-                            drawPoseBitmap(canvas, bmp, px, cy, scale, 255, swayAngle, bobY)
+                            val sp = samplePolyline(pts, uMove)
+                            drawPoseBitmap(canvas, bmp, w * sp.first, h * sp.second, scale, 255, swayAngle, bobY)
                         }
                     }
                 }
