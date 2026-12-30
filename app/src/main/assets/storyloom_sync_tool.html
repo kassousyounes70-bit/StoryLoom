@@ -193,6 +193,17 @@
     .pose-pill select { background: #0b0f19; color: #fde68a; border: 1px solid var(--border); border-radius: 5px; font-size: 10px; padding: 1px 3px; }
     .pose-pill button { background: none; border: none; color: #fda4af; cursor: pointer; font-size: 12px; padding: 0 2px; }
 
+
+    body.vertical-mode .thumb { aspect-ratio: 9 / 16; max-height: 220px; }
+    body.vertical-mode .stage-box { aspect-ratio: 9 / 16; max-width: 280px; margin: 0 auto; }
+    body.vertical-mode .pv-canvas { aspect-ratio: 9 / 16; max-height: 62vh; width: auto; margin: 0 auto; }
+    .stage-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+    .stage-handle.wp { background: #38bdf8; }
+    .stage-handle.start { background: #34d399; }
+    .stage-handle.end { background: #f59e0b; }
+    .orient-bar { display: inline-flex; gap: 4px; align-items: center; }
+    .stage-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+
   </style>
 </head>
 <body>
@@ -255,6 +266,10 @@
       </div>
       <div class="quick-row">
         <input type="file" id="importSyncInput" class="hidden" accept=".json,application/json" />
+        <span class="orient-bar">
+          <button class="btn btn-sm btn-primary" id="btnOrientH" title="وضع أفقي 16:9">🖥 16:9</button>
+          <button class="btn btn-sm" id="btnOrientV" title="وضع عمودي 9:16">📱 9:16</button>
+        </span>
         <button class="btn btn-sm btn-ok" id="btnImportSync">📥 استيراد manual_sync.json</button>
         <button class="btn btn-sm" id="btnAddZero">⬛ إضافة سواد 0.png</button>
         <button class="btn btn-sm" id="btnAddScene">➕ لقطة عادية</button>
@@ -376,6 +391,7 @@
         characters: new Map(),
         pendingCharTarget: null,
         pendingGroupId: null,
+        orientation: 'horizontal',
         charGroups: [],
         scenes: [],
         activeIdx: 0,
@@ -395,6 +411,8 @@
         charsBar: document.getElementById('charsBar'),
         btnAddGroup: document.getElementById('btnAddGroup'),
         groupsWrap: document.getElementById('groupsWrap'),
+        btnOrientH: document.getElementById('btnOrientH'),
+        btnOrientV: document.getElementById('btnOrientV'),
         btnPickScript: document.getElementById('btnPickScript'),
         statusLine: document.getElementById('statusLine'),
         scriptDrawer: document.getElementById('scriptDrawer'),
@@ -482,6 +500,7 @@
           x_from: 0.2,
           x_to: 0.7,
           y: 0.58,
+          path: [[0.2, 0.58], [0.7, 0.58]],
           scale: 0.85,
           move_dur: 0,
           steps: 0
@@ -504,52 +523,123 @@
           x_from: Number(rawL.x_from != null ? rawL.x_from : (xArr && xArr[0] != null ? xArr[0] : 0.2)),
           x_to: Number(rawL.x_to != null ? rawL.x_to : (xArr && xArr[1] != null ? xArr[1] : 0.7)),
           y: Number(rawL.y != null ? rawL.y : 0.58),
+          path: (Array.isArray(rawL.path) && rawL.path.length >= 2)
+            ? rawL.path.map(pt => [r2(Number(pt[0]) || 0), r2(Number(pt[1]) || 0.58)])
+            : [
+                [r2(Number(rawL.x_from != null ? rawL.x_from : (xArr && xArr[0] != null ? xArr[0] : 0.2))), r2(Number(rawL.y != null ? rawL.y : 0.58))],
+                [r2(Number(rawL.x_to != null ? rawL.x_to : (xArr && xArr[1] != null ? xArr[1] : 0.7))), r2(Number(rawL.y != null ? rawL.y : 0.58))]
+              ],
           scale: Number(rawL.scale != null ? rawL.scale : 0.85),
           move_dur: r2(Math.max(0, Number(rawL.move_dur || 0))),
           steps: Math.max(0, Math.round(Number(rawL.steps || 0)))
         };
       }
 
-      function calcStepsInfo(layer, sceneDur) {
-        const dur = (layer.move_dur && layer.move_dur > 0) ? Number(layer.move_dur) : Math.max(0.5, Number(sceneDur) || 4);
+      function getLayerPath(layer) {
+        if (Array.isArray(layer.path) && layer.path.length >= 2) return layer.path;
         const x0 = Number(layer.x_from != null ? layer.x_from : 0.2);
         const x1 = Number(layer.x_to != null ? layer.x_to : 0.7);
-        const dist = Math.abs(x1 - x0);
+        const y0 = Number(layer.y != null ? layer.y : 0.58);
+        layer.path = [[r2(x0), r2(y0)], [r2(x1), r2(y0)]];
+        return layer.path;
+      }
+
+      function syncPathEndpoints(layer) {
+        const pts = getLayerPath(layer);
+        layer.x_from = r2(pts[0][0]);
+        layer.y = r2(pts[0][1]);
+        layer.x_to = r2(pts[pts.length - 1][0]);
+      }
+
+      function polylineLength(pts) {
+        let len = 0;
+        for (let i = 1; i < pts.length; i++) {
+          len += Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]);
+        }
+        return len;
+      }
+
+      function samplePolyline(pts, tRaw) {
+        if (!pts || !pts.length) return [0.5, 0.58];
+        if (pts.length === 1) return pts[0];
+        const t = Math.max(0, Math.min(1, tRaw));
+        const total = polylineLength(pts);
+        if (total <= 0.0001) return pts[0];
+        const target = total * t;
+        let acc = 0;
+        for (let i = 1; i < pts.length; i++) {
+          const seg = Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]);
+          if (acc + seg >= target || i === pts.length - 1) {
+            const u = seg <= 0.0001 ? 0 : Math.max(0, Math.min(1, (target - acc) / seg));
+            return [
+              pts[i-1][0] + (pts[i][0] - pts[i-1][0]) * u,
+              pts[i-1][1] + (pts[i][1] - pts[i-1][1]) * u
+            ];
+          }
+          acc += seg;
+        }
+        return pts[pts.length - 1];
+      }
+
+      function applyOrientation() {
+        const isV = state.orientation === 'vertical';
+        document.body.classList.toggle('vertical-mode', isV);
+        if (el.btnOrientH) el.btnOrientH.classList.toggle('btn-primary', !isV);
+        if (el.btnOrientV) el.btnOrientV.classList.toggle('btn-primary', isV);
+        const cv = document.getElementById('pvCanvas');
+        if (cv) {
+          cv.width = isV ? 540 : 960;
+          cv.height = isV ? 960 : 540;
+        }
+      }
+
+      function calcStepsInfo(layer, sceneDur) {
+        const dur = (layer.move_dur && layer.move_dur > 0) ? Number(layer.move_dur) : Math.max(0.5, Number(sceneDur) || 4);
+        const pts = getLayerPath(layer);
+        const dist = polylineLength(pts);
         const byDist = Math.max(2, Math.round(dist / 0.16));
         const maxByTime = Math.max(2, Math.floor(dur / 0.45));
         const autoSteps = Math.max(2, Math.min(12, Math.min(byDist, maxByTime)));
         const manual = Math.max(0, Math.round(Number(layer.steps) || 0));
         const effective = manual > 0 ? Math.min(20, manual) : autoSteps;
         const stepDur = r2(dur / effective);
-        return { dur: r2(dur), dist: r2(dist), effective, isAuto: manual <= 0, stepDur, x0, x1 };
+        return { dur: r2(dur), dist: r2(dist), effective, isAuto: manual <= 0, stepDur, x0: pts[0][0], x1: pts[pts.length - 1][0], pts };
       }
 
       function renderInteractiveStage(sc, layer, si, li, sceneDur) {
         const bgUrl = getImgUrl(sc.image);
         const info = calcStepsInfo(layer, sceneDur);
-        const x0 = Math.max(0, Math.min(1, Number(layer.x_from != null ? layer.x_from : 0.2)));
-        const x1 = Math.max(0, Math.min(1, Number(layer.x_to != null ? layer.x_to : 0.7)));
-        const y = Math.max(0.08, Math.min(0.95, Number(layer.y != null ? layer.y : 0.58)));
-        const dx = (x1 - x0) * 100;
-        const len = Math.abs(dx);
-        const leftL = Math.min(x0, x1) * 100;
+        const pts = info.pts;
+        const polyPts = pts.map(p => `${(p[0]*100).toFixed(1)},${(p[1]*100).toFixed(1)}`).join(' ');
         const midDots = [];
         if ((layer.mode || 'fade_step') !== 'glide' && info.effective > 2) {
           for (let k = 1; k < info.effective - 1; k++) {
-            const t = k / (info.effective - 1);
-            const px = (x0 + (x1 - x0) * t) * 100;
-            midDots.push(`<span class="stage-mid-dot" style="left:${px.toFixed(1)}%;top:${(y*100).toFixed(1)}%;"></span>`);
+            const p = samplePolyline(pts, k / (info.effective - 1));
+            midDots.push(`<span class="stage-mid-dot" style="left:${(p[0]*100).toFixed(1)}%;top:${(p[1]*100).toFixed(1)}%;"></span>`);
           }
         }
+        const handles = pts.map((p, pi) => {
+          const cls = pi === 0 ? 'start' : (pi === pts.length - 1 ? 'end' : 'wp');
+          const lbl = pi === 0 ? 'من' : (pi === pts.length - 1 ? 'إلى' : String(pi + 1));
+          return `<span class="stage-handle ${cls}" data-handle="${pi}" data-i="${si}" data-li="${li}" style="left:${(p[0]*100).toFixed(1)}%;top:${(p[1]*100).toFixed(1)}%;">${lbl}</span>`;
+        }).join('');
         return `
           <div class="stage-wrap">
             <div class="stage-box" data-stage="1" data-i="${si}" data-li="${li}" style="direction:ltr;">
               ${bgUrl ? `<img class="bg" src="${bgUrl}" alt="" />` : ''}
-              <span class="stage-hint">اسحب «من» و«إلى» لتحديد مكان الشخصية ومسارها</span>
-              <span class="stage-line" style="left:${leftL.toFixed(1)}%;top:${(y*100).toFixed(1)}%;width:${len.toFixed(1)}%;"></span>
+              <span class="stage-hint">اسحب النقاط (${pts.length}) لتحديد المسار</span>
+              <svg class="stage-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <polyline points="${polyPts}" fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="2.5,1.8" />
+              </svg>
               ${midDots.join('')}
-              <span class="stage-handle start" data-handle="from" data-i="${si}" data-li="${li}" style="left:${(x0*100).toFixed(1)}%;top:${(y*100).toFixed(1)}%;">من</span>
-              <span class="stage-handle end" data-handle="to" data-i="${si}" data-li="${li}" style="left:${(x1*100).toFixed(1)}%;top:${(y*100).toFixed(1)}%;">إلى</span>
+              ${handles}
+            </div>
+            <div class="stage-toolbar">
+              <span style="font-size:10px;color:#94a3b8;">نقاط المسار: <strong>${pts.length}</strong></span>
+              <div style="display:flex;gap:5px;">
+                <button class="btn btn-sm btn-cyan" data-act="add-wp" data-i="${si}" data-li="${li}">+ نقطة وسطى</button>
+                ${pts.length > 2 ? `<button class="btn btn-sm btn-danger" data-act="del-wp" data-i="${si}" data-li="${li}">- حذف نقطة</button>` : ''}
+              </div>
             </div>
           </div>`;
       }
@@ -610,7 +700,7 @@
           localStorage.setItem(STORE_KEY, JSON.stringify({
             title: state.title, endQuote: state.endQuote, audioName: state.audioName,
             audioDuration: state.audioDuration, scriptLines: state.scriptLines,
-            usedLines: Array.from(state.usedLines), scenes: state.scenes, charGroups: state.charGroups
+            usedLines: Array.from(state.usedLines), scenes: state.scenes, charGroups: state.charGroups, orientation: state.orientation
           }));
         } catch (e) {}
       }
@@ -628,6 +718,7 @@
           state.usedLines = new Set(Array.isArray(p.usedLines) ? p.usedLines : []);
           state.scenes = Array.isArray(p.scenes) ? p.scenes.map(normScene) : [];
           state.charGroups = Array.isArray(p.charGroups) ? p.charGroups : [];
+          state.orientation = p.orientation === 'vertical' ? 'vertical' : 'horizontal';
         } catch (e) {}
       }
 
@@ -898,6 +989,8 @@
       el.btnToggleScript.addEventListener('click', () => setDrawer(!state.drawerOpen));
       el.btnCloseDrawer.addEventListener('click', () => setDrawer(false));
 
+      el.btnOrientH.addEventListener('click', () => { state.orientation = 'horizontal'; applyOrientation(); save(); toast('وضع أفقي 16:9', 'ok'); });
+      el.btnOrientV.addEventListener('click', () => { state.orientation = 'vertical'; applyOrientation(); save(); toast('وضع عمودي 9:16', 'ok'); });
       el.btnPickAudio.addEventListener('click', () => el.audioInput.click());
       el.btnPickImages.addEventListener('click', () => el.imagesInput.click());
       el.btnAddGroup.addEventListener('click', () => {
@@ -1026,6 +1119,20 @@
           if (state.images.has(f.name)) URL.revokeObjectURL(state.images.get(f.name));
           state.images.set(f.name, URL.createObjectURL(f));
         });
+        // Auto-detect orientation from first non-black scene image
+        const probeFile = files.find(f => f.name !== '0.png') || files[0];
+        if (probeFile && state.images.has(probeFile.name)) {
+          const probe = new Image();
+          probe.onload = () => {
+            if (probe.naturalHeight > probe.naturalWidth * 1.1 && state.orientation !== 'vertical') {
+              state.orientation = 'vertical'; applyOrientation(); save();
+              toast('تم تفعيل الوضع العمودي 9:16 تلقائياً', 'ok');
+            } else if (probe.naturalWidth > probe.naturalHeight * 1.1 && state.orientation !== 'horizontal') {
+              state.orientation = 'horizontal'; applyOrientation(); save();
+            }
+          };
+          probe.src = state.images.get(probeFile.name);
+        }
         if (state.scenes.length === 0) {
           let cursor = 0;
           files.forEach(f => {
@@ -1198,6 +1305,29 @@
             state.scenes[i].layers.push(defaultLayer());
             state.openLayerIdx = i;
             renderAll();
+          } else if (act === 'add-wp') {
+            const li = Number(btn.dataset.li) || 0;
+            const ly = state.scenes[i] && state.scenes[i].layers ? state.scenes[i].layers[li] : null;
+            if (ly) {
+              const pts = getLayerPath(ly);
+              if (pts.length < 10) {
+                const a = pts[pts.length - 2], b = pts[pts.length - 1];
+                const mid = [r2((a[0] + b[0]) * 0.5), r2(Math.max(0.1, Math.min(0.92, (a[1] + b[1]) * 0.5 - 0.08)))];
+                pts.splice(pts.length - 1, 0, mid);
+                renderAll();
+              }
+            }
+          } else if (act === 'del-wp') {
+            const li = Number(btn.dataset.li) || 0;
+            const ly = state.scenes[i] && state.scenes[i].layers ? state.scenes[i].layers[li] : null;
+            if (ly) {
+              const pts = getLayerPath(ly);
+              if (pts.length > 2) {
+                pts.splice(pts.length - 2, 1);
+                syncPathEndpoints(ly);
+                renderAll();
+              }
+            }
           } else if (act === 'del-layer') {
             const li = Number(btn.dataset.li);
             if (Array.isArray(state.scenes[i].layers) && !Number.isNaN(li)) {
@@ -1254,9 +1384,9 @@
           else if (act === 'l-mode') { ly.mode = t.value; renderAll(); }
           else if (act === 'l-kc') { ly.key_color = t.value; keyedCache.clear(); renderAll(); }
           else if (act === 'l-swap') { ly.swap_every = r2(Math.max(0.1, Number(t.value) || 0.45)); renderAll(); }
-          else if (act === 'l-x0') { ly.x_from = r2(Number(t.value) || 0); renderAll(); }
-          else if (act === 'l-x1') { ly.x_to = r2(Number(t.value) || 0); renderAll(); }
-          else if (act === 'l-y') { ly.y = r2(Math.max(0.1, Math.min(1.0, Number(t.value) || 0.58))); renderAll(); }
+          else if (act === 'l-x0') { const pts = getLayerPath(ly); pts[0][0] = r2(Number(t.value) || 0); syncPathEndpoints(ly); renderAll(); }
+          else if (act === 'l-x1') { const pts = getLayerPath(ly); pts[pts.length-1][0] = r2(Number(t.value) || 0); syncPathEndpoints(ly); renderAll(); }
+          else if (act === 'l-y') { const ny = r2(Math.max(0.1, Math.min(1.0, Number(t.value) || 0.58))); const pts = getLayerPath(ly); pts.forEach(p => p[1] = ny); syncPathEndpoints(ly); renderAll(); }
           else if (act === 'l-scale') { ly.scale = r2(Math.max(0.2, Number(t.value) || 0.85)); save(); }
           else if (act === 'l-mdur') { ly.move_dur = r2(Math.max(0, Number(t.value) || 0)); renderAll(); }
           else if (act === 'l-steps') { ly.steps = Math.max(0, Math.min(20, Math.round(Number(t.value) || 0))); renderAll(); }
@@ -1279,7 +1409,10 @@
           title: state.title || 'مشروع جديد',
           audio_file: state.audioName,
           audio_duration: state.audioDuration,
-          end_quote: state.endQuote
+          end_quote: state.endQuote,
+          orientation: state.orientation,
+          width: state.orientation === 'vertical' ? 720 : 1280,
+          height: state.orientation === 'vertical' ? 1280 : 720
         };
         if (state.charGroups.length) {
           meta.characters = state.charGroups.map(g => ({
@@ -1312,6 +1445,8 @@
                   if (eff && eff.toUpperCase() !== lObj.key_color.toUpperCase()) overrides[pn] = eff;
                 });
                 if (Object.keys(overrides).length) lObj.pose_key_colors = overrides;
+                const pts = getLayerPath(ly);
+                if (pts.length > 2 || Math.abs(pts[0][1] - pts[pts.length-1][1]) > 0.01) lObj.path = pts.map(p => [r2(p[0]), r2(p[1])]);
                 if (r2(ly.y != null ? ly.y : 0.58) !== 0.58) lObj.y = r2(ly.y);
                 if (ly.move_dur > 0) lObj.move_dur = r2(ly.move_dur);
                 if (lObj.mode === 'fade_step') lObj.steps = info.effective;
@@ -1424,9 +1559,12 @@
         const sc = state.scenes[activeDrag.si];
         const ly = sc && Array.isArray(sc.layers) ? sc.layers[activeDrag.li] : null;
         if (!ly) return;
-        if (activeDrag.which === 'from') ly.x_from = r2(nx);
-        else ly.x_to = r2(nx);
-        ly.y = r2(ny);
+        const pts = getLayerPath(ly);
+        const wi = Number(activeDrag.which);
+        if (!Number.isNaN(wi) && pts[wi]) {
+          pts[wi] = [r2(nx), r2(ny)];
+          syncPathEndpoints(ly);
+        }
         activeDrag.handle.style.left = (nx * 100).toFixed(1) + '%';
         activeDrag.handle.style.top = (ny * 100).toFixed(1) + '%';
       });
@@ -1557,7 +1695,8 @@
           const sway = ly.sway !== false;
           const ang = sway ? Math.sin(pvT * 2.2) * 0.025 : 0;
           const bob = sway ? Math.sin(pvT * 3.1) * H * 0.008 : 0;
-          const drawPose = (pName, px, alpha) => {
+          const pts = getLayerPath(ly);
+          const drawPose = (pName, px, py, alpha) => {
             const pUrl = getImgUrl(pName);
             const rec = pUrl ? loadedImgs.get(pUrl) : null;
             if (!rec || !rec._el || alpha <= 0.01) return;
@@ -1567,31 +1706,32 @@
             const dw = dh * (src.width / src.height);
             pvCtx.save();
             pvCtx.globalAlpha = Math.max(0, Math.min(1, alpha));
-            pvCtx.translate(px, cy + bob);
+            pvCtx.translate(px, py + bob);
             pvCtx.rotate(ang);
             pvCtx.drawImage(src, -dw * 0.5, -dh * 0.5, dw, dh);
             pvCtx.restore();
           };
           if (mode === 'fade_step') {
             const info = calcStepsInfo(ly, dur);
-            if (pvT >= moveDur) drawPose(ly.poses[(info.effective - 1) % ly.poses.length], W * x1, 1);
-            else {
+            if (pvT >= moveDur) {
+              const ep = pts[pts.length - 1];
+              drawPose(ly.poses[(info.effective - 1) % ly.poses.length], W * ep[0], H * ep[1], 1);
+            } else {
               const sDur = moveDur / info.effective;
               const k = Math.min(info.effective - 1, Math.floor(pvT / sDur));
               const st = (pvT - k * sDur) / sDur;
               const tp = info.effective <= 1 ? 1 : k / (info.effective - 1);
-              const px = W * (x0 + (x1 - x0) * tp);
+              const sp = samplePolyline(pts, tp);
               let a = 1;
               if (k === 0 && st < 0.25) a = st / 0.25;
               else if (k === info.effective - 1 && st > 0.75) a = 1;
               else if (st < 0.22) a = st / 0.22;
               else if (st > 0.78) a = (1 - st) / 0.22;
-              const poseForStep = ly.poses[k % ly.poses.length];
-              drawPose(poseForStep, px, a);
+              drawPose(ly.poses[k % ly.poses.length], W * sp[0], H * sp[1], a);
             }
           } else if (mode === 'pose_swap') {
             const u = Math.min(1, pvT / Math.max(0.05, moveDur));
-            const px = W * (x0 + (x1 - x0) * u);
+            const sp = samplePolyline(pts, u);
             const sw = Math.max(0.12, ly.swap_every || 0.45);
             const raw = pvT / sw;
             const cur = Math.floor(raw) % ly.poses.length;
@@ -1599,12 +1739,13 @@
             const fr = raw - Math.floor(raw);
             if (ly.poses.length > 1 && fr > 0.72) {
               const f = (fr - 0.72) / 0.28;
-              drawPose(ly.poses[cur], px, 1 - f);
-              drawPose(ly.poses[nxt], px, f);
-            } else drawPose(ly.poses[cur], px, 1);
+              drawPose(ly.poses[cur], W * sp[0], H * sp[1], 1 - f);
+              drawPose(ly.poses[nxt], W * sp[0], H * sp[1], f);
+            } else drawPose(ly.poses[cur], W * sp[0], H * sp[1], 1);
           } else {
             const u = Math.min(1, pvT / Math.max(0.05, moveDur));
-            drawPose(ly.poses[0], W * (x0 + (x1 - x0) * u), 1);
+            const sp = samplePolyline(pts, u);
+            drawPose(ly.poses[0], W * sp[0], H * sp[1], 1);
           }
         }
         // Simple vignette preview if enabled
@@ -1689,7 +1830,7 @@
       };
 
 
-      load(); renderAll();
+      load(); applyOrientation(); renderAll();
 
     })();
   </script>
