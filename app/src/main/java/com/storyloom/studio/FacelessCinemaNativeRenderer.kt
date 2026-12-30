@@ -91,6 +91,16 @@ object FacelessCinemaNativeRenderer {
         return if (t < 0.5f) 2f * t * t else 1f - ((-2f * t + 2f) * (-2f * t + 2f)) / 2f
     }
 
+    private fun applyEasing(tRaw: Float, easing: String): Float {
+        val t = clamp(tRaw, 0f, 1f)
+        return when (easing.trim().lowercase()) {
+            "linear" -> t
+            "ease_in" -> t * t
+            "ease_out" -> 1f - (1f - t) * (1f - t)
+            else -> easeInOut(t)
+        }
+    }
+
     private fun sceneImage(s: JSONObject): String =
         s.optString("img", s.optString("image", "")).trim()
 
@@ -204,39 +214,104 @@ object FacelessCinemaNativeRenderer {
         }
     }
 
+    private val AUTO_KEY_COLOR = -2 // Sentinel: auto-detect dominant border chroma color
+
+    private fun detectEdgeKeyColor(src: Bitmap): Int? {
+        val w = src.width
+        val h = src.height
+        if (w <= 2 || h <= 2) return null
+        val samples = ArrayList<Int>(64)
+        val stepX = max(1, w / 12)
+        val stepY = max(1, h / 12)
+        var transparentCount = 0
+        var totalSamples = 0
+        fun take(x: Int, y: Int) {
+            val p = src.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1))
+            totalSamples++
+            if (Color.alpha(p) < 40) {
+                transparentCount++
+                return
+            }
+            samples.add(p)
+        }
+        for (x in 0 until w step stepX) {
+            take(x, 0)
+            take(x, h - 1)
+        }
+        for (y in 0 until h step stepY) {
+            take(0, y)
+            take(w - 1, y)
+        }
+        if (totalSamples > 0 && transparentCount * 2 >= totalSamples) return null
+        if (samples.isEmpty()) return null
+        val buckets = HashMap<Int, Int>()
+        val sums = HashMap<Int, LongArray>()
+        for (c in samples) {
+            val r = Color.red(c)
+            val g = Color.green(c)
+            val b = Color.blue(c)
+            val key = ((r / 24) shl 10) or ((g / 24) shl 5) or (b / 24)
+            buckets[key] = (buckets[key] ?: 0) + 1
+            val acc = sums.getOrPut(key) { LongArray(3) }
+            acc[0] += r.toLong()
+            acc[1] += g.toLong()
+            acc[2] += b.toLong()
+        }
+        val bestKey = buckets.maxByOrNull { it.value }?.key ?: return null
+        val count = buckets[bestKey] ?: 1
+        val acc = sums[bestKey] ?: return null
+        val avgR = (acc[0] / count).toInt().coerceIn(0, 255)
+        val avgG = (acc[1] / count).toInt().coerceIn(0, 255)
+        val avgB = (acc[2] / count).toInt().coerceIn(0, 255)
+        return Color.rgb(avgR, avgG, avgB)
+    }
+
     private fun parseKeyColor(layer: JSONObject): Int? {
         val kc = layer.optString("key_color", "").trim()
         if (kc.equals("none", ignoreCase = true) || kc.equals("transparent", ignoreCase = true)) return null
+        if (kc.equals("auto", ignoreCase = true)) return AUTO_KEY_COLOR
         if (kc.startsWith("#")) {
             return try {
                 Color.parseColor(kc)
             } catch (_: Exception) {
-                Color.parseColor("#00FF00")
+                AUTO_KEY_COLOR
             }
         }
-        // Legacy fallback: default to chroma green unless key_white is explicitly true
         return if (layer.has("key_white") && !layer.optBoolean("key_white", true)) null
         else if (layer.has("key_white") && layer.optBoolean("key_white", false)) Color.WHITE
-        else Color.parseColor("#00FF00")
+        else AUTO_KEY_COLOR
     }
 
     /**
-     * Safe edge flood-fill chroma key removal.
+     * Safe edge flood-fill chroma key removal with adjustable tolerance, feather, and defringe (spill suppression).
      * Starts ONLY from image borders and stops at bold ink outlines, so pure-white heads,
      * hands, white lab coats, and enclosed interior colors are NEVER erased.
      */
-    private fun createChromaKeyedBitmap(src: Bitmap, keyColor: Int): Bitmap {
+    private fun createChromaKeyedBitmap(
+        src: Bitmap,
+        keyColor: Int,
+        tolRaw: Float = 115f,
+        featherRaw: Float = 0.28f,
+        defringe: Boolean = true
+    ): Bitmap {
+        val resolvedKey = if (keyColor == AUTO_KEY_COLOR) {
+            detectEdgeKeyColor(src) ?: return src
+        } else {
+            keyColor
+        }
         val w = src.width
         val h = src.height
         val total = w * h
         val pixels = IntArray(total)
         src.getPixels(pixels, 0, w, 0, 0, w, h)
 
-        val kr = Color.red(keyColor)
-        val kg = Color.green(keyColor)
-        val kb = Color.blue(keyColor)
-        val tol = 115f
-        val innerTol = tol * 0.72f
+        val kr = Color.red(resolvedKey)
+        val kg = Color.green(resolvedKey)
+        val kb = Color.blue(resolvedKey)
+        val tol = tolRaw.coerceIn(30f, 220f)
+        val featherRatio = featherRaw.coerceIn(0.02f, 0.70f)
+        val innerTol = tol * (1f - featherRatio)
+        val featherSpan = max(1f, tol - innerTol)
         val visited = BooleanArray(total)
         val queue = IntArray(total)
         var head = 0
@@ -269,6 +344,10 @@ object FacelessCinemaNativeRenderer {
             enqueueIfMatch(w - 1, y)
         }
 
+        val greenDom = kg > kr + 30 && kg > kb + 30
+        val blueDom = kb > kr + 30 && kb > kg + 30
+        val redDom = kr > kg + 30 && kr > kb + 30
+
         while (head < tail) {
             val idx = queue[head++]
             val p = pixels[idx]
@@ -277,9 +356,17 @@ object FacelessCinemaNativeRenderer {
             if (d <= innerTol) {
                 pixels[idx] = 0
             } else {
-                val keep = clamp((d - innerTol) / (tol - innerTol), 0f, 1f)
+                val keep = clamp((d - innerTol) / featherSpan, 0f, 1f)
                 val na = (a * keep).toInt().coerceIn(0, 255)
-                pixels[idx] = (na shl 24) or (p and 0x00FFFFFF)
+                var r = (p ushr 16) and 0xFF
+                var g = (p ushr 8) and 0xFF
+                var b = p and 0xFF
+                if (defringe) {
+                    if (greenDom && g > (r + b) / 2) g = (r + b) / 2
+                    else if (blueDom && b > (r + g) / 2) b = (r + g) / 2
+                    else if (redDom && r > (g + b) / 2) r = (g + b) / 2
+                }
+                pixels[idx] = (na shl 24) or (r shl 16) or (g shl 8) or b
             }
             val x = idx % w
             val y = idx / w
@@ -287,6 +374,28 @@ object FacelessCinemaNativeRenderer {
             enqueueIfMatch(x - 1, y)
             enqueueIfMatch(x, y + 1)
             enqueueIfMatch(x, y - 1)
+        }
+
+        if (defringe && (greenDom || blueDom || redDom)) {
+            for (y in 1 until h - 1) {
+                val row = y * w
+                for (x in 1 until w - 1) {
+                    val idx = row + x
+                    if (visited[idx]) continue
+                    val p = pixels[idx]
+                    val a = (p ushr 24) and 0xFF
+                    if (a < 20) continue
+                    if (visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w]) {
+                        var r = (p ushr 16) and 0xFF
+                        var g = (p ushr 8) and 0xFF
+                        var b = p and 0xFF
+                        if (greenDom && g > max(r, b)) g = max(r, b)
+                        else if (blueDom && b > max(r, g)) b = max(r, g)
+                        else if (redDom && r > max(g, b)) r = max(g, b)
+                        pixels[idx] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                }
+            }
         }
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
     }
@@ -320,11 +429,17 @@ object FacelessCinemaNativeRenderer {
             }
         }
 
-        fun get(name: String, keyColor: Int? = null): Bitmap? {
+        fun get(
+            name: String,
+            keyColor: Int? = null,
+            tol: Float = 115f,
+            feather: Float = 0.28f,
+            defringe: Boolean = true
+        ): Bitmap? {
             if (name.isBlank()) return null
             val key = name.trim().lowercase()
+            val kKey = if (keyColor != null) "$key|$keyColor|${tol.toInt()}|${(feather * 100).toInt()}|$defringe" else ""
             if (keyColor != null) {
-                val kKey = "$key|$keyColor"
                 keyedCache[kKey]?.let { if (!it.isRecycled) return it }
             } else {
                 cache[key]?.let { if (!it.isRecycled) return it }
@@ -336,8 +451,8 @@ object FacelessCinemaNativeRenderer {
                 cache[key] = base
             }
             if (keyColor == null) return base
-            val keyed = createChromaKeyedBitmap(base, keyColor)
-            keyedCache["$key|$keyColor"] = keyed
+            val keyed = createChromaKeyedBitmap(base, keyColor, tol, feather, defringe)
+            keyedCache[kKey] = keyed
             return keyed
         }
 
@@ -511,7 +626,17 @@ object FacelessCinemaNativeRenderer {
                 }
             }
 
-            fun drawPoseBitmap(canvas: Canvas, bmp: Bitmap, cx: Float, cy: Float, scale: Float, alpha: Int, swayAngle: Float, bobY: Float) {
+            fun drawPoseBitmap(
+                canvas: Canvas,
+                bmp: Bitmap,
+                cx: Float,
+                cy: Float,
+                scale: Float,
+                alpha: Int,
+                swayAngle: Float,
+                bobY: Float,
+                flip: Boolean = false
+            ) {
                 if (alpha <= 2 || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
                 val targetH = h * scale
                 val ar = bmp.width.toFloat() / bmp.height.toFloat()
@@ -520,6 +645,7 @@ object FacelessCinemaNativeRenderer {
                 canvas.save()
                 canvas.translate(cx, cy + bobY)
                 if (abs(swayAngle) > 0.01f) canvas.rotate(swayAngle)
+                if (flip) canvas.scale(-1f, 1f)
                 dstRect.set(-dw * 0.5f, -dh * 0.5f, dw * 0.5f, dh * 0.5f)
                 paint.shader = null
                 paint.colorFilter = null
@@ -530,8 +656,9 @@ object FacelessCinemaNativeRenderer {
             }
 
             fun drawLayers(canvas: Canvas, scene: JSONObject, localT: Double, dur: Double) {
-                val layers = sceneLayers(scene)
-                if (layers.isEmpty()) return
+                val rawLayers = sceneLayers(scene)
+                if (rawLayers.isEmpty()) return
+                val layers = rawLayers.withIndex().sortedWith(compareBy({ it.value.optInt("z_order", 0) }, { it.index })).map { it.value }
                 for (layer in layers) {
                     val posesList = ArrayList<String>()
                     val pArr = layer.optJSONArray("poses")
@@ -545,28 +672,42 @@ object FacelessCinemaNativeRenderer {
                     }
                     if (posesList.isEmpty()) continue
 
+                    val delay = layer.optDouble("delay", 0.0).coerceAtLeast(0.0)
+                    if (localT < delay) continue
+                    val layerT = localT - delay
+                    val availDur = max(0.2, dur - delay)
+
                     val keyColor = parseKeyColor(layer)
+                    val tol = layer.optDouble("tolerance", 115.0).toFloat().coerceIn(30f, 220f)
+                    val feather = layer.optDouble("feather", 0.28).toFloat().coerceIn(0.02f, 0.70f)
+                    val defringe = layer.optBoolean("defringe", true)
                     val poseKeyColors = layer.optJSONObject("pose_key_colors")
                     fun keyColorForPose(poseName: String): Int? {
                         if (poseKeyColors != null && poseKeyColors.has(poseName)) {
                             val ov = poseKeyColors.optString(poseName, "").trim()
                             if (ov.equals("none", ignoreCase = true) || ov.equals("transparent", ignoreCase = true)) return null
+                            if (ov.equals("auto", ignoreCase = true)) return AUTO_KEY_COLOR
                             if (ov.startsWith("#")) return try { Color.parseColor(ov) } catch (_: Exception) { keyColor }
                         }
                         return keyColor
                     }
                     val sway = layer.optBoolean("sway", true)
+                    val flip = layer.optBoolean("flip", false)
+                    val shake = layer.optBoolean("shake", false)
+                    val easing = layer.optString("easing", "ease_in_out")
                     val scale = layer.optDouble("scale", 0.85).toFloat().coerceIn(0.15f, 2.0f)
                     val yNorm = layer.optDouble("y", 0.58).toFloat().coerceIn(0.05f, 1.05f)
                     val xArr = layer.optJSONArray("x")
                     val x0 = (xArr?.optDouble(0, 0.2) ?: layer.optDouble("x_from", 0.2)).toFloat()
                     val x1 = (xArr?.optDouble(1, 0.7) ?: layer.optDouble("x_to", 0.7)).toFloat()
-                    val moveDur = layer.optDouble("move_dur", 0.0).let { if (it > 0.05) it else dur }
+                    val moveDur = layer.optDouble("move_dur", 0.0).let { if (it > 0.05) it else availDur }
                     val mode = layer.optString("mode", if (posesList.size > 1) "pose_swap" else "fade_step").trim().lowercase()
                     val swapEvery = max(0.12, layer.optDouble("swap_every", 0.45))
 
-                    val swayAngle = if (sway) (sin(localT * 2.2) * 1.4).toFloat() else 0f
-                    val bobY = if (sway) (sin(localT * 3.1) * h * 0.008).toFloat() else 0f
+                    val shakeX = if (shake) (sin(layerT * 43.0) * w * 0.005).toFloat() else 0f
+                    val shakeY = if (shake) (sin(layerT * 57.0) * h * 0.004).toFloat() else 0f
+                    val swayAngle = if (sway) (sin(layerT * 2.2) * 1.4).toFloat() else 0f
+                    val bobY = (if (sway) (sin(layerT * 3.1) * h * 0.008).toFloat() else 0f) + shakeY
                     val pts = readLayerPath(layer, x0, x1, yNorm)
                     val totalPathDist = polylineLength(pts)
 
@@ -574,17 +715,17 @@ object FacelessCinemaNativeRenderer {
                         "fade_step" -> {
                             val manualSteps = layer.optInt("steps", 0)
                             val steps = if (manualSteps > 0) manualSteps.coerceIn(1, 20) else calcAutoSteps(totalPathDist, moveDur)
-                            if (localT >= moveDur) {
+                            if (layerT >= moveDur) {
                                 val finalPose = posesList[(steps - 1) % posesList.size]
-                                val bmp = bmpCache.get(finalPose, keyColorForPose(finalPose)) ?: continue
+                                val bmp = bmpCache.get(finalPose, keyColorForPose(finalPose), tol, feather, defringe) ?: continue
                                 val endPt = pts.last()
-                                drawPoseBitmap(canvas, bmp, w * endPt.first, h * endPt.second, scale, 255, swayAngle, bobY)
+                                drawPoseBitmap(canvas, bmp, w * endPt.first + shakeX, h * endPt.second, scale, 255, swayAngle, bobY, flip)
                             } else {
                                 val stepDur = moveDur / steps
-                                val k = floor(localT / stepDur).toInt().coerceIn(0, steps - 1)
+                                val k = floor(layerT / stepDur).toInt().coerceIn(0, steps - 1)
                                 val stepPose = posesList[k % posesList.size]
-                                val bmp = bmpCache.get(stepPose, keyColorForPose(stepPose)) ?: continue
-                                val st = ((localT - k * stepDur) / stepDur).toFloat().coerceIn(0f, 1f)
+                                val bmp = bmpCache.get(stepPose, keyColorForPose(stepPose), tol, feather, defringe) ?: continue
+                                val st = ((layerT - k * stepDur) / stepDur).toFloat().coerceIn(0f, 1f)
                                 val tPos = if (steps <= 1) 1f else k.toFloat() / (steps - 1).toFloat()
                                 val sp = samplePolyline(pts, tPos)
                                 val alphaF = when {
@@ -594,34 +735,34 @@ object FacelessCinemaNativeRenderer {
                                     st > 0.78f -> (1f - st) / 0.22f
                                     else -> 1f
                                 }
-                                drawPoseBitmap(canvas, bmp, w * sp.first, h * sp.second, scale, (alphaF * 255).toInt(), swayAngle, bobY)
+                                drawPoseBitmap(canvas, bmp, w * sp.first + shakeX, h * sp.second, scale, (alphaF * 255).toInt(), swayAngle, bobY, flip)
                             }
                         }
                         "pose_swap" -> {
-                            val uMove = easeInOut((localT / max(0.05, moveDur)).toFloat())
+                            val uMove = applyEasing((layerT / max(0.05, moveDur)).toFloat(), easing)
                             val sp = samplePolyline(pts, uMove)
-                            val px = w * sp.first
+                            val px = w * sp.first + shakeX
                             val py = h * sp.second
-                            val rawIdx = localT / swapEvery
+                            val rawIdx = layerT / swapEvery
                             val curP = floor(rawIdx).toInt() % posesList.size
                             val nxtP = (curP + 1) % posesList.size
                             val frac = (rawIdx - floor(rawIdx)).toFloat()
                             val fadeBand = 0.28f
-                            val bCur = bmpCache.get(posesList[curP], keyColorForPose(posesList[curP]))
-                            val bNxt = if (posesList.size > 1) bmpCache.get(posesList[nxtP], keyColorForPose(posesList[nxtP])) else null
+                            val bCur = bmpCache.get(posesList[curP], keyColorForPose(posesList[curP]), tol, feather, defringe)
+                            val bNxt = if (posesList.size > 1) bmpCache.get(posesList[nxtP], keyColorForPose(posesList[nxtP]), tol, feather, defringe) else null
                             if (posesList.size > 1 && bNxt != null && frac > (1f - fadeBand)) {
                                 val f = clamp((frac - (1f - fadeBand)) / fadeBand, 0f, 1f)
-                                if (bCur != null) drawPoseBitmap(canvas, bCur, px, py, scale, ((1f - f) * 255).toInt(), swayAngle, bobY)
-                                drawPoseBitmap(canvas, bNxt, px, py, scale, (f * 255).toInt(), swayAngle, bobY)
+                                if (bCur != null) drawPoseBitmap(canvas, bCur, px, py, scale, ((1f - f) * 255).toInt(), swayAngle, bobY, flip)
+                                drawPoseBitmap(canvas, bNxt, px, py, scale, (f * 255).toInt(), swayAngle, bobY, flip)
                             } else if (bCur != null) {
-                                drawPoseBitmap(canvas, bCur, px, py, scale, 255, swayAngle, bobY)
+                                drawPoseBitmap(canvas, bCur, px, py, scale, 255, swayAngle, bobY, flip)
                             }
                         }
                         else -> { // "glide"
-                            val bmp = bmpCache.get(posesList[0], keyColorForPose(posesList[0])) ?: continue
-                            val uMove = easeInOut((localT / max(0.05, moveDur)).toFloat())
+                            val bmp = bmpCache.get(posesList[0], keyColorForPose(posesList[0]), tol, feather, defringe) ?: continue
+                            val uMove = applyEasing((layerT / max(0.05, moveDur)).toFloat(), easing)
                             val sp = samplePolyline(pts, uMove)
-                            drawPoseBitmap(canvas, bmp, w * sp.first, h * sp.second, scale, 255, swayAngle, bobY)
+                            drawPoseBitmap(canvas, bmp, w * sp.first + shakeX, h * sp.second, scale, 255, swayAngle, bobY, flip)
                         }
                     }
                 }
