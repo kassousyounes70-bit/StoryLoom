@@ -203,6 +203,22 @@
     .stage-handle.end { background: #f59e0b; }
     .orient-bar { display: inline-flex; gap: 4px; align-items: center; }
     .stage-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .stage-sprite { position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 1; user-select: none; max-width: none; }
+    .stage-sprite.start-sp { opacity: 0.94; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.55)); }
+    .stage-sprite.ghost-mid { opacity: 0.24; }
+    .stage-sprite.ghost-end { opacity: 0.42; filter: drop-shadow(0 0 6px rgba(245,158,11,0.45)); }
+    .checker-preview { width: 58px; height: 58px; border-radius: 8px; border: 1px solid rgba(34,211,238,0.45); overflow: hidden; flex-shrink: 0; display: grid; place-items: center;
+      background-image: linear-gradient(45deg, #1e293b 25%, transparent 25%), linear-gradient(-45deg, #1e293b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1e293b 75%), linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+      background-size: 10px 10px; background-position: 0 0, 0 5px, 5px -5px, -5px 0; background-color: #0f172a; }
+    .checker-preview canvas, .checker-preview img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+    .chroma-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(148,163,184,0.22); align-items: center; font-size: 10px; color: #cbd5e1; }
+    .chroma-controls label { display: flex; flex-direction: column; gap: 2px; }
+    .chroma-controls input[type=range] { width: 100%; accent-color: #22d3ee; }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+    .preset-btn { padding: 3px 7px; border-radius: 6px; border: 1px solid rgba(148,163,184,0.35); background: rgba(15,23,42,0.85); color: #e2e8f0; font-size: 10px; cursor: pointer; }
+    .preset-btn:active { background: rgba(34,211,238,0.28); border-color: #22d3ee; }
+    .scale-bar { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 10px; color: #bae6fd; }
+    .scale-bar input[type=range] { flex: 1; accent-color: #34d399; }
 
   </style>
 </head>
@@ -482,10 +498,19 @@
       ];
 
       const KEY_COLORS = [
-        ['#00FF00', 'أخضر كروما (#00FF00) — للأبيض/الداكن/الأزرق'],
-        ['#FF00FF', 'ماجنتا (#FF00FF) — للأخضر/الزيتوني/العسكري'],
+        ['auto', '✨ كشف تلقائي من حواف الصورة (أخضر/أزرق/...)'],
+        ['#00FF00', 'أخضر كروما (#00FF00) — للأبيض/الداكن'],
+        ['#0000FF', 'أزرق نقي (#0000FF) — للأخضر/البني'],
         ['#0066FF', 'أزرق كروما (#0066FF) — للأحمر/الوردي'],
+        ['#FF00FF', 'ماجنتا (#FF00FF) — للأخضر/الزيتوني/العسكري'],
         ['none', 'بدون حذف خلفية (صورة شفافة PNG)']
+      ];
+
+      const EASINGS = [
+        ['ease_in_out', 'ناعم (دخول وخروج)'],
+        ['linear', 'ثابت (سرعة موحّدة)'],
+        ['ease_in', 'تسارع تدريجي'],
+        ['ease_out', 'تباطؤ عند الوصول']
       ];
 
       function defaultLayer() {
@@ -494,9 +519,16 @@
           poses: [],
           pose_key_colors: {},
           mode: 'fade_step',
-          key_color: '#00FF00',
+          key_color: 'auto',
+          tolerance: 115,
+          feather: 0.28,
+          defringe: true,
           swap_every: 0.45,
           sway: true,
+          flip: false,
+          shake: false,
+          easing: 'ease_in_out',
+          delay: 0,
           x_from: 0.2,
           x_to: 0.7,
           y: 0.58,
@@ -511,15 +543,22 @@
         if (!rawL) return null;
         const xArr = Array.isArray(rawL.x) ? rawL.x : null;
         let kc = rawL.key_color || '';
-        if (!kc) kc = (rawL.key_white === false) ? 'none' : '#00FF00';
+        if (!kc) kc = (rawL.key_white === false) ? 'none' : 'auto';
         return {
           charGroupId: rawL.charGroupId || rawL.char || '',
           poses: Array.isArray(rawL.poses) ? rawL.poses : (rawL.img ? [rawL.img] : []),
           pose_key_colors: (rawL.pose_key_colors && typeof rawL.pose_key_colors === 'object') ? Object.assign({}, rawL.pose_key_colors) : {},
           mode: rawL.mode || 'fade_step',
           key_color: kc,
+          tolerance: Math.max(30, Math.min(220, Math.round(Number(rawL.tolerance != null ? rawL.tolerance : 115)))),
+          feather: Math.max(0.02, Math.min(0.7, r2(rawL.feather != null ? rawL.feather : 0.28))),
+          defringe: rawL.defringe !== false,
           swap_every: r2(rawL.swap_every || 0.45),
           sway: rawL.sway !== false,
+          flip: Boolean(rawL.flip),
+          shake: Boolean(rawL.shake),
+          easing: rawL.easing || 'ease_in_out',
+          delay: r2(Math.max(0, Number(rawL.delay || 0))),
           x_from: Number(rawL.x_from != null ? rawL.x_from : (xArr && xArr[0] != null ? xArr[0] : 0.2)),
           x_to: Number(rawL.x_to != null ? rawL.x_to : (xArr && xArr[1] != null ? xArr[1] : 0.7)),
           y: Number(rawL.y != null ? rawL.y : 0.58),
@@ -606,6 +645,15 @@
         return { dur: r2(dur), dist: r2(dist), effective, isAuto: manual <= 0, stepDur, x0: pts[0][0], x1: pts[pts.length - 1][0], pts };
       }
 
+      function resolveLayerChroma(layer) {
+        const g = layer && layer.charGroupId ? findGroup(layer.charGroupId) : null;
+        return {
+          tol: Math.max(30, Math.min(220, Number((g && g.tolerance != null) ? g.tolerance : (layer && layer.tolerance != null ? layer.tolerance : 115)))),
+          feather: Math.max(0.02, Math.min(0.7, Number((g && g.feather != null) ? g.feather : (layer && layer.feather != null ? layer.feather : 0.28)))),
+          defringe: (g && g.defringe != null) ? Boolean(g.defringe) : (layer ? layer.defringe !== false : true)
+        };
+      }
+
       function renderInteractiveStage(sc, layer, si, li, sceneDur) {
         const bgUrl = getImgUrl(sc.image);
         const info = calcStepsInfo(layer, sceneDur);
@@ -618,6 +666,16 @@
             midDots.push(`<span class="stage-mid-dot" style="left:${(p[0]*100).toFixed(1)}%;top:${(p[1]*100).toFixed(1)}%;"></span>`);
           }
         }
+        const firstPose = (layer.poses && layer.poses.length) ? layer.poses[0] : '';
+        const ch = resolveLayerChroma(layer);
+        const scPct = Math.round(Math.max(0.15, Math.min(2.0, Number(layer.scale || 0.85))) * 100);
+        const flipCss = layer.flip ? ' scaleX(-1)' : '';
+        const spriteOverlays = firstPose ? pts.map((p, pi) => {
+          const cls = pi === 0 ? 'start-sp' : (pi === pts.length - 1 ? 'ghost-end' : 'ghost-mid');
+          const poseName = layer.poses[pi % layer.poses.length];
+          const kc = resolvePoseKeyColor(layer, poseName);
+          return `<img class="stage-sprite ${cls}" data-sprite-pose="${esc(poseName)}" data-sprite-kc="${esc(kc)}" data-sprite-tol="${ch.tol}" data-sprite-fth="${ch.feather}" data-sprite-def="${ch.defringe ? 1 : 0}" style="left:${(p[0]*100).toFixed(1)}%;top:${(p[1]*100).toFixed(1)}%;height:${scPct}%;transform:translate(-50%,-50%)${flipCss};" alt="" />`;
+        }).join('') : '';
         const handles = pts.map((p, pi) => {
           const cls = pi === 0 ? 'start' : (pi === pts.length - 1 ? 'end' : 'wp');
           const lbl = pi === 0 ? 'من' : (pi === pts.length - 1 ? 'إلى' : String(pi + 1));
@@ -627,12 +685,18 @@
           <div class="stage-wrap">
             <div class="stage-box" data-stage="1" data-i="${si}" data-li="${li}" style="direction:ltr;">
               ${bgUrl ? `<img class="bg" src="${bgUrl}" alt="" />` : ''}
-              <span class="stage-hint">اسحب النقاط (${pts.length}) لتحديد المسار</span>
+              ${spriteOverlays}
+              <span class="stage-hint">${firstPose ? 'اسحب النقاط — النسخة الشفافة = نقطة الوصول' : `اسحب النقاط (${pts.length}) لتحديد المسار`}</span>
               <svg class="stage-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
                 <polyline points="${polyPts}" fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="2.5,1.8" />
               </svg>
               ${midDots.join('')}
               ${handles}
+            </div>
+            <div class="scale-bar">
+              <span>🔍 حجم الشخصية:</span>
+              <input type="range" min="0.2" max="1.6" step="0.05" data-act="l-scale-rng" data-i="${si}" data-li="${li}" value="${layer.scale}" />
+              <strong style="min-width:34px;text-align:center;">${r2(layer.scale)}</strong>
             </div>
             <div class="stage-toolbar">
               <span style="font-size:10px;color:#94a3b8;">نقاط المسار: <strong>${pts.length}</strong></span>
@@ -757,7 +821,7 @@
           if (p && p.key_color) return p.key_color;
           if (g.key_color) return g.key_color;
         }
-        return (layer && layer.key_color) ? layer.key_color : '#00FF00';
+        return (layer && layer.key_color) ? layer.key_color : 'auto';
       }
 
       function getGroupPoseNames(gid, sceneBg) {
@@ -774,19 +838,44 @@
           el.groupsWrap.innerHTML = '<div style="font-size:11px;color:var(--muted);padding:4px 0;">لا توجد مجموعات بعد — اضغط «+ إضافة مجموعة شخصية» أو ارفع ملف السيناريو (JSON) لإنشائها تلقائياً.</div>';
           return;
         }
-        el.groupsWrap.innerHTML = state.charGroups.map((g, gi) => `
+        el.groupsWrap.innerHTML = state.charGroups.map((g, gi) => {
+          const gkc = g.key_color || 'auto';
+          const tol = g.tolerance != null ? g.tolerance : 115;
+          const fth = g.feather != null ? g.feather : 0.28;
+          const defr = g.defringe !== false;
+          const firstPose = (g.poses && g.poses.length) ? g.poses[0].name : '';
+          return `
           <div class="group-card">
             <div class="group-head">
-              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                <input class="group-name-in" data-gact="g-name" data-gi="${gi}" value="${esc(g.name)}" placeholder="اسم الشخصية" />
-                <select class="mini-select" data-gact="g-kc" data-gi="${gi}" title="لون الكروما الافتراضي">
-                  ${KEY_COLORS.map(([val, lbl]) => `<option value="${val}" ${(g.key_color || '#00FF00').toUpperCase() === val.toUpperCase() ? 'selected' : ''}>${lbl}</option>`).join('')}
-                </select>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <div class="checker-preview" title="معاينة الكروما الحية">
+                  ${firstPose ? `<img data-sprite-pose="${esc(firstPose)}" data-sprite-kc="${esc(gkc)}" data-sprite-tol="${tol}" data-sprite-fth="${fth}" data-sprite-def="${defr ? 1 : 0}" alt="" />` : '<span style="font-size:9px;color:#64748b;">معاينة</span>'}
+                </div>
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                  <input class="group-name-in" data-gact="g-name" data-gi="${gi}" value="${esc(g.name)}" placeholder="اسم الشخصية" />
+                  <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+                    <select class="mini-select" data-gact="g-kc" data-gi="${gi}" title="لون الكروما الافتراضي" style="max-width:190px;">
+                      ${KEY_COLORS.map(([val, lbl]) => `<option value="${val}" ${gkc.toUpperCase() === val.toUpperCase() ? 'selected' : ''}>${lbl}</option>`).join('')}
+                    </select>
+                    <input type="color" data-gact="g-kc-pick" data-gi="${gi}" value="${gkc.startsWith('#') ? gkc : '#00FF00'}" title="قطّارة لون مخصص" style="width:26px;height:24px;border:none;background:none;padding:0;cursor:pointer;" />
+                  </div>
+                </div>
               </div>
               <div style="display:flex;gap:5px;flex-wrap:wrap;">
                 <button class="btn btn-sm btn-cyan" data-gact="g-upload" data-gi="${gi}">📤 رفع حركات</button>
                 <button class="btn btn-sm btn-danger" data-gact="g-del" data-gi="${gi}">✕</button>
               </div>
+            </div>
+            <div class="chroma-controls">
+              <label>شدة/سُمك الكروما: <strong>${tol}</strong>
+                <input type="range" min="30" max="220" step="5" data-gact="g-tol" data-gi="${gi}" value="${tol}" />
+              </label>
+              <label>تنعيم الحافة: <strong>${Math.round(fth * 100)}%</strong>
+                <input type="range" min="0.02" max="0.65" step="0.02" data-gact="g-fth" data-gi="${gi}" value="${fth}" />
+              </label>
+              <label style="flex-direction:row;align-items:center;gap:5px;cursor:pointer;padding-top:8px;">
+                <input type="checkbox" data-gact="g-def" data-gi="${gi}" ${defr ? 'checked' : ''} /> إزالة الهالة اللونية
+              </label>
             </div>
             <div class="pose-row-list">
               ${(g.poses || []).length ? g.poses.map((p, pi) => `
@@ -794,17 +883,20 @@
                   <span class="pn" title="${esc(p.name)}">${esc(p.name)}</span>
                   <select data-gact="p-kc" data-gi="${gi}" data-pi="${pi}" title="استثناء لون كروما لهذه الحركة فقط">
                     <option value="" ${!p.key_color ? 'selected' : ''}>افتراضي</option>
+                    <option value="auto" ${p.key_color === 'auto' ? 'selected' : ''}>تلقائي</option>
                     <option value="#00FF00" ${p.key_color === '#00FF00' ? 'selected' : ''}>أخضر</option>
-                    <option value="#FF00FF" ${p.key_color === '#FF00FF' ? 'selected' : ''}>ماجنتا</option>
+                    <option value="#0000FF" ${p.key_color === '#0000FF' ? 'selected' : ''}>أزرق نقي</option>
                     <option value="#0066FF" ${p.key_color === '#0066FF' ? 'selected' : ''}>أزرق</option>
+                    <option value="#FF00FF" ${p.key_color === '#FF00FF' ? 'selected' : ''}>ماجنتا</option>
                     <option value="none" ${p.key_color === 'none' ? 'selected' : ''}>شفاف</option>
                   </select>
                   <button data-gact="p-del" data-gi="${gi}" data-pi="${pi}" title="إزالة">✕</button>
                 </span>
               `).join('') : '<span style="font-size:11px;color:var(--muted);">ارفع صور حركات هذه الشخصية (مثال: Soldier-Walking_Right.png)</span>'}
             </div>
-          </div>
-        `).join('');
+          </div>`;
+        }).join('');
+        hydrateSpriteThumbs();
       }
 
       function allImageNames(extra) {
@@ -930,7 +1022,19 @@
                       <div class="char-card">
                         <div class="char-card-head">
                           <strong style="color:#e0f2fe;font-size:11px;">شخصية #${li + 1}</strong>
-                          <button class="btn btn-sm btn-danger" data-act="del-layer" data-i="${i}" data-li="${li}">✕ حذف</button>
+                          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                            <button class="btn btn-sm ${ly.flip ? 'btn-primary' : ''}" data-act="l-flip" data-i="${i}" data-li="${li}" title="عكس أفقي">⇄ عكس</button>
+                            ${li > 0 ? `<button class="btn btn-sm" data-act="l-down" data-i="${i}" data-li="${li}" title="للخلف">▼</button>` : ''}
+                            ${li < s.layers.length - 1 ? `<button class="btn btn-sm" data-act="l-up" data-i="${i}" data-li="${li}" title="للأمام">▲</button>` : ''}
+                            <button class="btn btn-sm btn-danger" data-act="del-layer" data-i="${i}" data-li="${li}">✕</button>
+                          </div>
+                        </div>
+                        <div class="preset-row">
+                          <span style="font-size:9px;color:#94a3b8;align-self:center;">جاهز:</span>
+                          <button class="preset-btn" data-act="preset" data-preset="idle" data-i="${i}" data-li="${li}">🧍 ثابت وتنفّس</button>
+                          <button class="preset-btn" data-act="preset" data-preset="walk" data-i="${i}" data-li="${li}">🚶 مشي خطوات</button>
+                          <button class="preset-btn" data-act="preset" data-preset="glide" data-i="${i}" data-li="${li}">➡️ انزلاق</button>
+                          <button class="preset-btn" data-act="preset" data-preset="horror" data-i="${i}" data-li="${li}">😱 اهتزاز رعب</button>
                         </div>
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
                           <select class="mini-select" data-act="l-group" data-i="${i}" data-li="${li}" style="max-width:170px;">
@@ -965,7 +1069,14 @@
                           <label>مدة الانتقال (ث) <span style="color:var(--muted);">(0=كل اللقطة)</span><input type="number" step="0.1" min="0" data-act="l-mdur" data-i="${i}" data-li="${li}" value="${ly.move_dur || 0}" /></label>
                           <label>عدد الخطوات <span style="color:var(--muted);">(0=تلقائي)</span><input type="number" step="1" min="0" max="20" data-act="l-steps" data-i="${i}" data-li="${li}" value="${ly.steps || 0}" /></label>
                           <label>تبديل الوضعية (ث) <input type="number" step="0.05" min="0.1" data-act="l-swap" data-i="${i}" data-li="${li}" value="${ly.swap_every}" /></label>
+                          <label>بداية الظهور / Delay (ث) <input type="number" step="0.1" min="0" data-act="l-delay" data-i="${i}" data-li="${li}" value="${ly.delay || 0}" /></label>
+                          <label style="grid-column:span 2;">منحنى السرعة (Easing)
+                            <select data-act="l-easing" data-i="${i}" data-li="${li}">
+                              ${EASINGS.map(([val, lbl]) => `<option value="${val}" ${(ly.easing || 'ease_in_out') === val ? 'selected' : ''}>${lbl}</option>`).join('')}
+                            </select>
+                          </label>
                           <label style="display:flex;align-items:center;gap:5px;align-self:end;padding-bottom:4px;"><input type="checkbox" data-act="l-sway" data-i="${i}" data-li="${li}" ${ly.sway ? 'checked' : ''} /> تمايل وتنفّس</label>
+                          <label style="display:flex;align-items:center;gap:5px;align-self:end;padding-bottom:4px;"><input type="checkbox" data-act="l-shake" data-i="${i}" data-li="${li}" ${ly.shake ? 'checked' : ''} /> اهتزاز رعب</label>
                         </div>
                         ${renderStepPreview(ly, dur)}
                       </div>
@@ -979,7 +1090,7 @@
         }).join('');
       }
 
-      function renderAll() { renderScript(); renderScenes(); save(); }
+      function renderAll() { renderScript(); renderScenes(); hydrateSpriteThumbs(); save(); }
 
       function setDrawer(open) {
         state.drawerOpen = open;
@@ -1028,10 +1139,14 @@
         const g = state.charGroups[gi];
         if (!g) return;
         if (act === 'g-name') { g.name = t.value.trim() || g.name; renderAll(); }
-        else if (act === 'g-kc') { g.key_color = t.value; keyedCache.clear(); save(); }
+        else if (act === 'g-kc') { g.key_color = t.value; keyedCache.clear(); keyedDataUrlCache.clear(); renderCharsBar(); renderScenes(); hydrateSpriteThumbs(); save(); }
+        else if (act === 'g-kc-pick') { g.key_color = t.value.toUpperCase(); keyedCache.clear(); keyedDataUrlCache.clear(); renderCharsBar(); renderScenes(); hydrateSpriteThumbs(); save(); }
+        else if (act === 'g-tol') { g.tolerance = Math.round(Number(t.value) || 115); keyedCache.clear(); keyedDataUrlCache.clear(); renderCharsBar(); renderScenes(); hydrateSpriteThumbs(); save(); }
+        else if (act === 'g-fth') { g.feather = r2(Number(t.value) || 0.28); keyedCache.clear(); keyedDataUrlCache.clear(); renderCharsBar(); renderScenes(); hydrateSpriteThumbs(); save(); }
+        else if (act === 'g-def') { g.defringe = Boolean(t.checked); keyedCache.clear(); keyedDataUrlCache.clear(); renderCharsBar(); renderScenes(); hydrateSpriteThumbs(); save(); }
         else if (act === 'p-kc') {
           const pi = Number(t.dataset.pi);
-          if (g.poses[pi]) { g.poses[pi].key_color = t.value; keyedCache.clear(); save(); }
+          if (g.poses[pi]) { g.poses[pi].key_color = t.value; keyedCache.clear(); keyedDataUrlCache.clear(); renderScenes(); hydrateSpriteThumbs(); save(); }
         }
       });
 
@@ -1328,6 +1443,29 @@
                 renderAll();
               }
             }
+          } else if (act === 'l-flip') {
+            const li = Number(btn.dataset.li) || 0;
+            const ly = state.scenes[i] && state.scenes[i].layers ? state.scenes[i].layers[li] : null;
+            if (ly) { ly.flip = !ly.flip; renderAll(); }
+          } else if (act === 'l-up') {
+            const li = Number(btn.dataset.li) || 0;
+            const arr = state.scenes[i] && state.scenes[i].layers;
+            if (arr && li < arr.length - 1) { const tmp = arr[li]; arr[li] = arr[li+1]; arr[li+1] = tmp; renderAll(); }
+          } else if (act === 'l-down') {
+            const li = Number(btn.dataset.li) || 0;
+            const arr = state.scenes[i] && state.scenes[i].layers;
+            if (arr && li > 0) { const tmp = arr[li]; arr[li] = arr[li-1]; arr[li-1] = tmp; renderAll(); }
+          } else if (act === 'preset') {
+            const li = Number(btn.dataset.li) || 0;
+            const ly = state.scenes[i] && state.scenes[i].layers ? state.scenes[i].layers[li] : null;
+            const pr = btn.dataset.preset;
+            if (ly) {
+              if (pr === 'idle') { ly.mode = 'glide'; ly.sway = true; ly.shake = false; ly.steps = 1; const pts = getLayerPath(ly); pts[pts.length-1] = [pts[0][0], pts[0][1]]; syncPathEndpoints(ly); }
+              else if (pr === 'walk') { ly.mode = 'fade_step'; ly.sway = true; ly.shake = false; ly.steps = 0; ly.easing = 'ease_in_out'; }
+              else if (pr === 'glide') { ly.mode = 'glide'; ly.sway = true; ly.shake = false; ly.easing = 'ease_in_out'; }
+              else if (pr === 'horror') { ly.shake = true; ly.sway = true; }
+              renderAll();
+            }
           } else if (act === 'del-layer') {
             const li = Number(btn.dataset.li);
             if (Array.isArray(state.scenes[i].layers) && !Number.isNaN(li)) {
@@ -1378,11 +1516,11 @@
             ly.charGroupId = t.value;
             const g = findGroup(t.value);
             if (g && g.key_color) ly.key_color = g.key_color;
-            keyedCache.clear();
+            keyedCache.clear(); keyedDataUrlCache.clear();
             renderAll();
           }
           else if (act === 'l-mode') { ly.mode = t.value; renderAll(); }
-          else if (act === 'l-kc') { ly.key_color = t.value; keyedCache.clear(); renderAll(); }
+          else if (act === 'l-kc') { ly.key_color = t.value; keyedCache.clear(); keyedDataUrlCache.clear(); renderAll(); }
           else if (act === 'l-swap') { ly.swap_every = r2(Math.max(0.1, Number(t.value) || 0.45)); renderAll(); }
           else if (act === 'l-x0') { const pts = getLayerPath(ly); pts[0][0] = r2(Number(t.value) || 0); syncPathEndpoints(ly); renderAll(); }
           else if (act === 'l-x1') { const pts = getLayerPath(ly); pts[pts.length-1][0] = r2(Number(t.value) || 0); syncPathEndpoints(ly); renderAll(); }
@@ -1391,6 +1529,10 @@
           else if (act === 'l-mdur') { ly.move_dur = r2(Math.max(0, Number(t.value) || 0)); renderAll(); }
           else if (act === 'l-steps') { ly.steps = Math.max(0, Math.min(20, Math.round(Number(t.value) || 0))); renderAll(); }
           else if (act === 'l-sway') { ly.sway = t.checked; save(); }
+          else if (act === 'l-shake') { ly.shake = t.checked; save(); }
+          else if (act === 'l-delay') { ly.delay = r2(Math.max(0, Number(t.value) || 0)); renderAll(); }
+          else if (act === 'l-easing') { ly.easing = t.value; save(); }
+          else if (act === 'l-scale-rng') { ly.scale = r2(Math.max(0.2, Math.min(1.6, Number(t.value) || 0.85))); renderAll(); }
         }
       });
 
@@ -1431,14 +1573,23 @@
               o.layers = valid.map(ly => {
                 const info = calcStepsInfo(ly, r2(s.end - s.start));
                 const g = ly.charGroupId ? findGroup(ly.charGroupId) : null;
+                const ch = resolveLayerChroma(ly);
                 const lObj = {
                   poses: ly.poses,
                   mode: ly.mode || 'fade_step',
-                  key_color: (g && g.key_color) ? g.key_color : (ly.key_color || '#00FF00'),
+                  key_color: (g && g.key_color) ? g.key_color : (ly.key_color || 'auto'),
                   x: [r2(ly.x_from), r2(ly.x_to)],
                   scale: r2(ly.scale)
                 };
                 if (g) lObj.char = g.id;
+                if (Math.round(ch.tol) !== 115) lObj.tolerance = Math.round(ch.tol);
+                if (r2(ch.feather) !== 0.28) lObj.feather = r2(ch.feather);
+                if (!ch.defringe) lObj.defringe = false;
+                if (ly.flip) lObj.flip = true;
+                if (ly.shake) lObj.shake = true;
+                if (ly.delay > 0) lObj.delay = r2(ly.delay);
+                if (ly.easing && ly.easing !== 'ease_in_out') lObj.easing = ly.easing;
+                if (valid.length > 1) lObj.z_order = valid.indexOf(ly);
                 const overrides = {};
                 ly.poses.forEach(pn => {
                   const eff = resolvePoseKeyColor(ly, pn);
@@ -1472,7 +1623,7 @@
       el.btnCancelWipe.addEventListener('click', () => el.wipeModal.classList.remove('open'));
       el.btnConfirmWipe.addEventListener('click', () => {
         if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
-        state.images.forEach(u => URL.revokeObjectURL(u)); state.characters.forEach(u => URL.revokeObjectURL(u)); state.characters.clear(); state.charGroups = []; keyedCache.clear(); loadedImgs.clear();
+        state.images.forEach(u => URL.revokeObjectURL(u)); state.characters.forEach(u => URL.revokeObjectURL(u)); state.characters.clear(); state.charGroups = []; keyedCache.clear(); keyedDataUrlCache.clear(); loadedImgs.clear();
         state.title = ''; state.endQuote = ''; state.audioName = ''; state.audioDuration = 0; state.audioUrl = '';
         state.scriptLines = []; state.usedLines.clear(); state.images.clear(); state.charGroups = []; state.scenes = [];
         state.activeIdx = 0; state.openFxIdx = null; state.openLayerIdx = null; setDrawer(false);
@@ -1615,14 +1766,37 @@
         return p;
       }
 
-      function getKeyedCanvas(name, imgEl, keyColor) {
+      function detectEdgeKeyRgb(d, cw, ch) {
+        let transp = 0, total = 0;
+        const buckets = new Map();
+        const stepX = Math.max(1, Math.floor(cw / 12));
+        const stepY = Math.max(1, Math.floor(ch / 12));
+        const sample = (x, y) => {
+          const p = (y * cw + x) * 4;
+          total++;
+          if (d[p+3] < 40) { transp++; return; }
+          const k = (Math.floor(d[p]/24) << 10) | (Math.floor(d[p+1]/24) << 5) | Math.floor(d[p+2]/24);
+          const cur = buckets.get(k) || { c: 0, r: 0, g: 0, b: 0 };
+          cur.c++; cur.r += d[p]; cur.g += d[p+1]; cur.b += d[p+2];
+          buckets.set(k, cur);
+        };
+        for (let x = 0; x < cw; x += stepX) { sample(x, 0); sample(x, ch - 1); }
+        for (let y = 0; y < ch; y += stepY) { sample(0, y); sample(cw - 1, y); }
+        if (total > 0 && transp * 2 >= total) return null;
+        let best = null;
+        buckets.forEach(v => { if (!best || v.c > best.c) best = v; });
+        if (!best) return null;
+        return [Math.round(best.r/best.c), Math.round(best.g/best.c), Math.round(best.b/best.c)];
+      }
+
+      function getKeyedCanvas(name, imgEl, keyColor, tolRaw = 115, featherRaw = 0.28, defringe = true) {
         if (!imgEl) return null;
-        if (!keyColor || keyColor === 'none') return imgEl;
-        const cacheKey = name + '|' + keyColor.toUpperCase();
+        if (keyColor === 'none') return imgEl;
+        const kcNorm = (keyColor || 'auto').toUpperCase();
+        const tol = Math.max(30, Math.min(220, Number(tolRaw) || 115));
+        const fth = Math.max(0.02, Math.min(0.7, Number(featherRaw) || 0.28));
+        const cacheKey = `${name}|${kcNorm}|${Math.round(tol)}|${Math.round(fth*100)}|${defringe ? 1 : 0}`;
         if (keyedCache.has(cacheKey)) return keyedCache.get(cacheKey);
-        const rgb = parseHexRgb(keyColor);
-        if (!rgb) return imgEl;
-        const [kr, kg, kb] = rgb;
         const maxSide = 480;
         const sc = Math.min(1, maxSide / Math.max(imgEl.width, imgEl.height));
         const cw = Math.max(1, Math.round(imgEl.width * sc));
@@ -1633,9 +1807,16 @@
         octx.drawImage(imgEl, 0, 0, cw, ch);
         const imgData = octx.getImageData(0, 0, cw, ch);
         const d = imgData.data;
+        const rgb = (kcNorm === 'AUTO' || !kcNorm.startsWith('#')) ? detectEdgeKeyRgb(d, cw, ch) : parseHexRgb(kcNorm);
+        if (!rgb) { keyedCache.set(cacheKey, off); return off; }
+        const [kr, kg, kb] = rgb;
+        const greenDom = kg > kr + 30 && kg > kb + 30;
+        const blueDom = kb > kr + 30 && kb > kg + 30;
+        const redDom = kr > kg + 30 && kr > kb + 30;
         const visited = new Uint8Array(cw * ch);
         const stack = [];
-        const tol = 115; // RGB Euclidean threshold
+        const innerTol = tol * (1 - fth);
+        const span = Math.max(1, tol - innerTol);
         const distAt = (idx) => {
           const p = idx * 4;
           const dr = d[p] - kr, dg = d[p+1] - kg, db = d[p+2] - kb;
@@ -1653,14 +1834,47 @@
           const idx = stack.pop();
           const p = idx * 4;
           const dist = distAt(idx);
-          if (dist < tol * 0.72) d[p+3] = 0;
-          else d[p+3] = Math.round(d[p+3] * ((dist - tol * 0.72) / (tol * 0.28)));
+          if (dist <= innerTol) d[p+3] = 0;
+          else {
+            d[p+3] = Math.round(d[p+3] * Math.max(0, Math.min(1, (dist - innerTol) / span)));
+            if (defringe) {
+              if (greenDom && d[p+1] > (d[p]+d[p+2])*0.5) d[p+1] = Math.round((d[p]+d[p+2])*0.5);
+              else if (blueDom && d[p+2] > (d[p]+d[p+1])*0.5) d[p+2] = Math.round((d[p]+d[p+1])*0.5);
+              else if (redDom && d[p] > (d[p+1]+d[p+2])*0.5) d[p] = Math.round((d[p+1]+d[p+2])*0.5);
+            }
+          }
           const x = idx % cw, y = (idx - x) / cw;
           pushIf(x+1, y); pushIf(x-1, y); pushIf(x, y+1); pushIf(x, y-1);
         }
         octx.putImageData(imgData, 0, 0);
         keyedCache.set(cacheKey, off);
         return off;
+      }
+
+      const keyedDataUrlCache = new Map();
+      function hydrateSpriteThumbs() {
+        document.querySelectorAll('img[data-sprite-pose]').forEach(img => {
+          const pose = img.getAttribute('data-sprite-pose');
+          const kc = img.getAttribute('data-sprite-kc') || 'auto';
+          const tol = Number(img.getAttribute('data-sprite-tol')) || 115;
+          const fth = Number(img.getAttribute('data-sprite-fth')) || 0.28;
+          const def = img.getAttribute('data-sprite-def') !== '0';
+          const dKey = `${pose}|${kc}|${Math.round(tol)}|${Math.round(fth*100)}|${def?1:0}`;
+          if (keyedDataUrlCache.has(dKey)) {
+            if (img.src !== keyedDataUrlCache.get(dKey)) img.src = keyedDataUrlCache.get(dKey);
+            return;
+          }
+          loadImgEl(pose).then(elImg => {
+            if (!elImg) return;
+            const c = getKeyedCanvas(pose, elImg, kc, tol, fth, def);
+            let url = '';
+            try { url = c && c.toDataURL ? c.toDataURL('image/png') : getImgUrl(pose); } catch (_) { url = getImgUrl(pose); }
+            if (url) {
+              keyedDataUrlCache.set(dKey, url);
+              if (img.isConnected) img.src = url;
+            }
+          });
+        });
       }
 
       function drawPreviewFrame() {
@@ -1684,42 +1898,57 @@
         }
         // Layers
         const layers = Array.isArray(sc.layers) ? sc.layers : [];
+        const applyEase = (t, type) => {
+          const u = Math.max(0, Math.min(1, t));
+          if (type === 'linear') return u;
+          if (type === 'ease_in') return u * u;
+          if (type === 'ease_out') return 1 - (1 - u) * (1 - u);
+          return u < 0.5 ? 2*u*u : 1 - Math.pow(-2*u + 2, 2) / 2;
+        };
         for (const ly of layers) {
           if (!ly.poses || !ly.poses.length) continue;
+          const delay = Math.max(0, Number(ly.delay || 0));
+          if (pvT < delay) continue;
+          const lT = pvT - delay;
+          const availDur = Math.max(0.2, dur - delay);
           const mode = ly.mode || 'fade_step';
-          const moveDur = (ly.move_dur && ly.move_dur > 0) ? ly.move_dur : dur;
-          const x0 = Number(ly.x_from != null ? ly.x_from : 0.2);
-          const x1 = Number(ly.x_to != null ? ly.x_to : 0.7);
-          const cy = H * Number(ly.y != null ? ly.y : 0.58);
+          const moveDur = (ly.move_dur && ly.move_dur > 0) ? ly.move_dur : availDur;
           const scale = Number(ly.scale != null ? ly.scale : 0.85);
           const sway = ly.sway !== false;
-          const ang = sway ? Math.sin(pvT * 2.2) * 0.025 : 0;
-          const bob = sway ? Math.sin(pvT * 3.1) * H * 0.008 : 0;
+          const shake = Boolean(ly.shake);
+          const flip = Boolean(ly.flip);
+          const easing = ly.easing || 'ease_in_out';
+          const ch = resolveLayerChroma(ly);
+          const shX = shake ? Math.sin(lT * 43) * W * 0.005 : 0;
+          const shY = shake ? Math.sin(lT * 57) * H * 0.004 : 0;
+          const ang = sway ? Math.sin(lT * 2.2) * 0.025 : 0;
+          const bob = (sway ? Math.sin(lT * 3.1) * H * 0.008 : 0) + shY;
           const pts = getLayerPath(ly);
           const drawPose = (pName, px, py, alpha) => {
             const pUrl = getImgUrl(pName);
             const rec = pUrl ? loadedImgs.get(pUrl) : null;
             if (!rec || !rec._el || alpha <= 0.01) return;
-            const src = getKeyedCanvas(pName, rec._el, resolvePoseKeyColor(ly, pName));
+            const src = getKeyedCanvas(pName, rec._el, resolvePoseKeyColor(ly, pName), ch.tol, ch.feather, ch.defringe);
             if (!src) return;
             const dh = H * scale;
             const dw = dh * (src.width / src.height);
             pvCtx.save();
             pvCtx.globalAlpha = Math.max(0, Math.min(1, alpha));
-            pvCtx.translate(px, py + bob);
+            pvCtx.translate(px + shX, py + bob);
             pvCtx.rotate(ang);
+            if (flip) pvCtx.scale(-1, 1);
             pvCtx.drawImage(src, -dw * 0.5, -dh * 0.5, dw, dh);
             pvCtx.restore();
           };
           if (mode === 'fade_step') {
-            const info = calcStepsInfo(ly, dur);
-            if (pvT >= moveDur) {
+            const info = calcStepsInfo(ly, availDur);
+            if (lT >= moveDur) {
               const ep = pts[pts.length - 1];
               drawPose(ly.poses[(info.effective - 1) % ly.poses.length], W * ep[0], H * ep[1], 1);
             } else {
               const sDur = moveDur / info.effective;
-              const k = Math.min(info.effective - 1, Math.floor(pvT / sDur));
-              const st = (pvT - k * sDur) / sDur;
+              const k = Math.min(info.effective - 1, Math.floor(lT / sDur));
+              const st = (lT - k * sDur) / sDur;
               const tp = info.effective <= 1 ? 1 : k / (info.effective - 1);
               const sp = samplePolyline(pts, tp);
               let a = 1;
@@ -1730,10 +1959,10 @@
               drawPose(ly.poses[k % ly.poses.length], W * sp[0], H * sp[1], a);
             }
           } else if (mode === 'pose_swap') {
-            const u = Math.min(1, pvT / Math.max(0.05, moveDur));
+            const u = applyEase(lT / Math.max(0.05, moveDur), easing);
             const sp = samplePolyline(pts, u);
             const sw = Math.max(0.12, ly.swap_every || 0.45);
-            const raw = pvT / sw;
+            const raw = lT / sw;
             const cur = Math.floor(raw) % ly.poses.length;
             const nxt = (cur + 1) % ly.poses.length;
             const fr = raw - Math.floor(raw);
@@ -1743,7 +1972,7 @@
               drawPose(ly.poses[nxt], W * sp[0], H * sp[1], f);
             } else drawPose(ly.poses[cur], W * sp[0], H * sp[1], 1);
           } else {
-            const u = Math.min(1, pvT / Math.max(0.05, moveDur));
+            const u = applyEase(lT / Math.max(0.05, moveDur), easing);
             const sp = samplePolyline(pts, u);
             drawPose(ly.poses[0], W * sp[0], H * sp[1], 1);
           }
@@ -1820,7 +2049,7 @@
       window.SL_WIPE_ALL = function() {
         try { if (state.audioUrl) URL.revokeObjectURL(state.audioUrl); } catch (_) {}
         try { state.images.forEach(u => URL.revokeObjectURL(u)); state.characters.forEach(u => URL.revokeObjectURL(u)); state.characters.clear(); } catch (_) {}
-        try { keyedCache.clear(); loadedImgs.clear(); } catch (_) {}
+        try { keyedCache.clear(); keyedDataUrlCache.clear(); loadedImgs.clear(); } catch (_) {}
         state.title = ''; state.endQuote = ''; state.audioName = ''; state.audioDuration = 0; state.audioUrl = '';
         state.images.clear(); state.charGroups = []; state.scenes = []; state.scriptLines = []; state.usedLines.clear();
         state.activeIdx = 0; state.openFxIdx = null; state.openLayerIdx = null;
