@@ -3,6 +3,9 @@ name: Build StoryLoom Android APK
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,10 +29,27 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Gradle
+      - name: Setup Gradle (no Actions cache quota usage)
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+          cache-disabled: true
+
+      - name: Restore Gradle deps from private Release (deps-cache)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$HOME/.gradle/caches"
+          if gh release view deps-cache >/dev/null 2>&1; then
+            echo "Found deps-cache Release — downloading gradle-cache.tar.gz..."
+            if gh release download deps-cache -p "gradle-cache.tar.gz" -D /tmp --clobber; then
+              tar -xzf /tmp/gradle-cache.tar.gz -C "$HOME/.gradle" || true
+              rm -f /tmp/gradle-cache.tar.gz
+              echo "Restored Gradle cache from private Release!"
+            fi
+          else
+            echo "No deps-cache Release yet — will create it after first successful build."
+          fi
 
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
@@ -46,16 +66,39 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
           gradle assembleRelease --stacktrace
 
-      - name: Upload Debug APK
+      - name: Save Gradle deps to private Release (zero Actions quota & no git bloat)
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -d "$HOME/.gradle/caches/modules-2" ]; then
+            if ! gh release view deps-cache >/dev/null 2>&1; then
+              gh release create deps-cache --title "Gradle Dependencies Cache (Private)" --notes "Auto-managed cache to save Actions quota and prevent Maven 429 errors." --latest=false
+            fi
+            # Only upload if not already stored (keeps runs fast and clean)
+            if ! gh release view deps-cache --json assets -q '.assets[].name' | grep -q '^gradle-cache.tar.gz$'; then
+              echo "Packing ~/.gradle/caches/modules-2 ..."
+              tar -czf /tmp/gradle-cache.tar.gz -C "$HOME/.gradle" caches/modules-2
+              gh release upload deps-cache /tmp/gradle-cache.tar.gz --clobber
+              rm -f /tmp/gradle-cache.tar.gz
+              echo "Uploaded gradle-cache.tar.gz to private Release deps-cache."
+            else
+              echo "deps-cache already contains gradle-cache.tar.gz — skipping re-upload."
+            fi
+          fi
+
+      - name: Upload Debug APK (auto-deleted after 3 days)
         uses: actions/upload-artifact@v4
         with:
           name: StoryLoom-Debug-APK
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 3
 
-      - name: Upload Release APK (if built)
+      - name: Upload Release APK if built (auto-deleted after 3 days)
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: StoryLoom-Release-APK
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: ignore
+          retention-days: 3
