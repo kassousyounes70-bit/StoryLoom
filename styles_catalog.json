@@ -68,10 +68,10 @@
       "id": "faceless-cinema",
       "name": "حكاية بلا ملامح",
       "name_en": "Faceless Cinema",
-      "version": "1.2.0",
-      "description": "سينما وثائقية درامية (v1.2.0): وضع عادي + طبقات شخصيات متعددة مع كروما key_color آمنة (بدون حذف الأبيض)، و12 انتقالاً مربوطاً، و16 تأثيراً، وJSON مضغوط، ومزامنة manual_sync.json.",
+      "version": "1.3.0",
+      "description": "سينما وثائقية درامية (v1.3.0): مكتبة مجموعات الشخصيات والحركات، تناوب الوضعيات داخل fade_step (يمين/يسار مع كل خطوة)، استثناء كروما لكل حركة، مسرح تفاعلي باللمس، 12 انتقالاً مربوطاً و16 تأثيراً.",
       "file": "style_packs/faceless-cinema-v1.zip",
-      "sha256": "25c18063c0f482065e5ed442037e36362b598b8d4134280c432820ebe8c6e8f2",
+      "sha256": "6d780e75041dfc2b2adba6fcfa4a0c2a0e8c397b479738868e99fd6585feac13",
       "min_app_version": "2.1.0",
       "preview_video": "previews/faceless-cinema.mp4",
       "enabled": true
