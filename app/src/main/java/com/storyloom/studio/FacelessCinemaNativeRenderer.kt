@@ -500,6 +500,15 @@ object FacelessCinemaNativeRenderer {
                     if (posesList.isEmpty()) continue
 
                     val keyColor = parseKeyColor(layer)
+                    val poseKeyColors = layer.optJSONObject("pose_key_colors")
+                    fun keyColorForPose(poseName: String): Int? {
+                        if (poseKeyColors != null && poseKeyColors.has(poseName)) {
+                            val ov = poseKeyColors.optString(poseName, "").trim()
+                            if (ov.equals("none", ignoreCase = true) || ov.equals("transparent", ignoreCase = true)) return null
+                            if (ov.startsWith("#")) return try { Color.parseColor(ov) } catch (_: Exception) { keyColor }
+                        }
+                        return keyColor
+                    }
                     val sway = layer.optBoolean("sway", true)
                     val scale = layer.optDouble("scale", 0.85).toFloat().coerceIn(0.15f, 2.0f)
                     val yNorm = layer.optDouble("y", 0.58).toFloat().coerceIn(0.05f, 1.05f)
@@ -516,15 +525,18 @@ object FacelessCinemaNativeRenderer {
 
                     when (mode) {
                         "fade_step" -> {
-                            val bmp = bmpCache.get(posesList[0], keyColor) ?: continue
                             val manualSteps = layer.optInt("steps", 0)
                             val steps = if (manualSteps > 0) manualSteps.coerceIn(1, 20) else calcAutoSteps(abs(x1 - x0), moveDur)
                             if (localT >= moveDur) {
-                                // Stay gently at destination after move_dur ends
+                                // Stay gently at destination on the final alternating pose
+                                val finalPose = posesList[(steps - 1) % posesList.size]
+                                val bmp = bmpCache.get(finalPose, keyColorForPose(finalPose)) ?: continue
                                 drawPoseBitmap(canvas, bmp, w * x1, cy, scale, 255, swayAngle, bobY)
                             } else {
                                 val stepDur = moveDur / steps
                                 val k = floor(localT / stepDur).toInt().coerceIn(0, steps - 1)
+                                val stepPose = posesList[k % posesList.size]
+                                val bmp = bmpCache.get(stepPose, keyColorForPose(stepPose)) ?: continue
                                 val st = ((localT - k * stepDur) / stepDur).toFloat().coerceIn(0f, 1f)
                                 val tPos = if (steps <= 1) 1f else k.toFloat() / (steps - 1).toFloat()
                                 val px = w * lerp(x0, x1, tPos)
@@ -547,8 +559,8 @@ object FacelessCinemaNativeRenderer {
                             val nxtP = (curP + 1) % posesList.size
                             val frac = (rawIdx - floor(rawIdx)).toFloat()
                             val fadeBand = 0.28f
-                            val bCur = bmpCache.get(posesList[curP], keyColor)
-                            val bNxt = if (posesList.size > 1) bmpCache.get(posesList[nxtP], keyColor) else null
+                            val bCur = bmpCache.get(posesList[curP], keyColorForPose(posesList[curP]))
+                            val bNxt = if (posesList.size > 1) bmpCache.get(posesList[nxtP], keyColorForPose(posesList[nxtP])) else null
                             if (posesList.size > 1 && bNxt != null && frac > (1f - fadeBand)) {
                                 val f = clamp((frac - (1f - fadeBand)) / fadeBand, 0f, 1f)
                                 if (bCur != null) drawPoseBitmap(canvas, bCur, px, cy, scale, ((1f - f) * 255).toInt(), swayAngle, bobY)
@@ -558,7 +570,7 @@ object FacelessCinemaNativeRenderer {
                             }
                         }
                         else -> { // "glide"
-                            val bmp = bmpCache.get(posesList[0], keyColor) ?: continue
+                            val bmp = bmpCache.get(posesList[0], keyColorForPose(posesList[0])) ?: continue
                             val uMove = easeInOut((localT / max(0.05, moveDur)).toFloat())
                             val px = w * lerp(x0, x1, uMove)
                             drawPoseBitmap(canvas, bmp, px, cy, scale, 255, swayAngle, bobY)
