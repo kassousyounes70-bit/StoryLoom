@@ -120,6 +120,9 @@
     .wp-handle.mid { background: #38bdf8; }
     .wp-handle.end { background: #f59e0b; }
     .wp-handle:active { transform: translate(-50%, -50%) scale(1.15); cursor: grabbing; }
+    .monitor-frame.vertical .wp-handle { width: 20px; height: 20px; font-size: 8px; border-width: 1.5px; }
+    .app.focus-timeline .overlay-layer { display: none; }
+    .app.focus-timeline .monitor-badge { display: none; }
     .monitor-badge {
       position: absolute; top: 5px; left: 6px;
       background: rgba(5,7,12,0.72); border: 1px solid rgba(148,163,184,0.3);
@@ -516,6 +519,7 @@
       let redoStack = [];
       let rafId = null;
       let lastTick = 0;
+      let focusMode = 'normal'; // 'normal' | 'monitor' | 'timeline'
 
       // ===== DOM =====
       const $ = (id) => document.getElementById(id);
@@ -640,6 +644,90 @@
         return r2(best);
       }
 
+      // ===== INDEXEDDB MEDIA PERSISTENCE (Images / Characters / Audio) =====
+      const IDB_NAME = 'storyloom_sync_media_db';
+      let idbPromise = null;
+      function openMediaDb() {
+        if (idbPromise) return idbPromise;
+        idbPromise = new Promise((resolve) => {
+          try {
+            if (!window.indexedDB) return resolve(null);
+            const req = indexedDB.open(IDB_NAME, 1);
+            req.onupgradeneeded = (ev) => {
+              const db = ev.target.result;
+              if (!db.objectStoreNames.contains('images')) db.createObjectStore('images');
+              if (!db.objectStoreNames.contains('characters')) db.createObjectStore('characters');
+              if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio');
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch (_) { resolve(null); }
+        });
+        return idbPromise;
+      }
+      function idbPut(store, key, blob) {
+        openMediaDb().then(db => {
+          if (!db) return;
+          try { db.transaction(store, 'readwrite').objectStore(store).put(blob, key); } catch (_) {}
+        });
+      }
+      function idbGetAllEntries(store) {
+        return openMediaDb().then(db => new Promise(resolve => {
+          if (!db) return resolve([]);
+          try {
+            const out = [];
+            const tx = db.transaction(store, 'readonly').objectStore(store).openCursor();
+            tx.onsuccess = (ev) => {
+              const cur = ev.target.result;
+              if (cur) { out.push([cur.key, cur.value]); cur.continue(); }
+              else resolve(out);
+            };
+            tx.onerror = () => resolve([]);
+          } catch (_) { resolve([]); }
+        }));
+      }
+      function idbClearAll() {
+        return openMediaDb().then(db => new Promise(resolve => {
+          if (!db) return resolve();
+          try {
+            const tx = db.transaction(['images', 'characters', 'audio'], 'readwrite');
+            tx.objectStore('images').clear();
+            tx.objectStore('characters').clear();
+            tx.objectStore('audio').clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch (_) { resolve(); }
+        }));
+      }
+      async function restoreMediaFromIdb() {
+        const [bgEntries, chEntries, auEntries] = await Promise.all([
+          idbGetAllEntries('images'),
+          idbGetAllEntries('characters'),
+          idbGetAllEntries('audio')
+        ]);
+        let restored = 0;
+        bgEntries.forEach(([name, blob]) => {
+          if (blob && !images.has(name)) { images.set(name, URL.createObjectURL(blob)); restored++; }
+        });
+        chEntries.forEach(([name, blob]) => {
+          if (blob && !characters.has(name)) { characters.set(name, URL.createObjectURL(blob)); restored++; }
+        });
+        if (auEntries.length && !audioUrl) {
+          const [name, blob] = auEntries[0];
+          if (blob) {
+            audioUrl = URL.createObjectURL(blob);
+            audioEl.src = audioUrl;
+            if (!state.audioName) state.audioName = String(name || '');
+            restored++;
+          }
+        }
+        if (restored > 0) {
+          renderTimeline();
+          renderMonitor();
+          if (state.activeDrawer) renderDrawer(state.activeDrawer);
+        }
+      }
+
       // ===== PERSISTENCE & BRIDGE =====
       function save() {
         try {
@@ -674,6 +762,7 @@
         if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = ''; }
         audioEl.removeAttribute('src'); audioEl.load();
         localStorage.removeItem(STORAGE_KEY);
+        idbClearAll();
         state = defaultState();
         undoStack = []; redoStack = [];
         closeDrawer();
@@ -844,7 +933,7 @@
             if (t < c.start || t > c.end) continue;
             if (!c.poses || !c.poses.length) continue;
             const lT = t - c.start, dur = Math.max(0.2, c.end - c.start);
-            const pts = (Array.isArray(c.path) && c.path.length >= 2) ? c.path : [[0.25,0.6],[0.75,0.6]];
+            const pts = (Array.isArray(c.path) && c.path.length >= 1) ? c.path : [[0.5,0.6]];
             const scale = Number(c.scale || 0.8);
             const sway = c.sway !== false;
             const ang = sway ? Math.sin(lT * 2.2) * 0.025 : 0;
@@ -868,7 +957,7 @@
             };
 
             // If this clip is currently selected, draw transparent ghost copies at waypoints!
-            if (selObj && selObj.type === 'char' && selObj.item.id === c.id && !state.playing) {
+            if (pts.length > 1 && focusMode !== 'timeline' && selObj && selObj.type === 'char' && selObj.item.id === c.id && !state.playing) {
               pts.forEach((pt, pi) => {
                 if (pi === 0) return;
                 drawSprite(c.poses[pi % c.poses.length], W * pt[0], H * pt[1], pi === pts.length - 1 ? 0.38 : 0.2);
@@ -925,16 +1014,17 @@
 
       function renderWaypointOverlay() {
         overlayLayer.innerHTML = '';
-        if (state.playing) return;
+        if (state.playing || focusMode === 'timeline') return;
         const sel = findSelected();
         if (!sel || sel.type !== 'char') return;
         const c = sel.item;
-        const pts = (Array.isArray(c.path) && c.path.length >= 2) ? c.path : [[0.25,0.6],[0.75,0.6]];
-        const poly = pts.map(p => `${(p[0]*100).toFixed(1)},${(p[1]*100).toFixed(1)}`).join(' ');
-        const svg = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${poly}" fill="none" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="2.6,1.8"/></svg>`;
+        if (state.playhead < c.start || state.playhead > c.end) return;
+        const pts = (Array.isArray(c.path) && c.path.length >= 1) ? c.path : [[0.5,0.6]];
+        const isStatic = pts.length === 1;
+        const svg = isStatic ? '' : `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${pts.map(p => `${(p[0]*100).toFixed(1)},${(p[1]*100).toFixed(1)}`).join(' ')}" fill="none" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="2.6,1.8"/></svg>`;
         const handles = pts.map((p, i) => {
-          const cls = i === 0 ? 'start' : (i === pts.length - 1 ? 'end' : 'mid');
-          const lbl = i === 0 ? 'من' : (i === pts.length - 1 ? 'إلى' : (i + 1));
+          const cls = isStatic ? 'start' : (i === 0 ? 'start' : (i === pts.length - 1 ? 'end' : 'mid'));
+          const lbl = isStatic ? 'موضع' : (i === 0 ? 'من' : (i === pts.length - 1 ? 'إلى' : (i + 1)));
           return `<span class="wp-handle ${cls}" data-wp="${i}" style="left:${(p[0]*100).toFixed(1)}%;top:${(p[1]*100).toFixed(1)}%;">${lbl}</span>`;
         }).join('');
         overlayLayer.innerHTML = svg + handles;
@@ -1346,9 +1436,11 @@
           drawerBody.innerHTML = `
             <div class="row-wrap">
               <button class="btn ${c.flip?'btn-cyan':''}" id="lFlip">⇄ عكس أفقي</button>
-              <button class="btn" id="lAddWp">+ نقطة وسطى</button>
+              ${(c.path && c.path.length === 1)
+                ? '<button class="btn btn-cyan" id="lAddWp">+ مسار حركة (من ← إلى)</button>'
+                : '<button class="btn" id="lAddWp">+ نقطة وسطى</button>'}
               ${(c.path&&c.path.length>2)?'<button class="btn btn-red" id="lDelWp">− حذف نقطة</button>':''}
-              <button class="btn" data-pr="idle">🧍 ثابت</button>
+              <button class="btn ${(c.path&&c.path.length===1)?'btn-amber':''}" data-pr="idle">🧍 ثابت (مكان واحد)</button>
               <button class="btn" data-pr="walk">🚶 مشي خطوات</button>
               <button class="btn" data-pr="glide">➡️ انزلاق</button>
               <button class="btn" data-pr="horror">😱 رعب</button>
@@ -1383,8 +1475,11 @@
           $('lFlip').onclick = () => { pushUndo(); c.flip = !c.flip; renderAll(); };
           $('lAddWp').onclick = () => {
             pushUndo();
-            if (!Array.isArray(c.path) || c.path.length < 2) c.path = [[0.25,0.6],[0.75,0.6]];
-            if (c.path.length < 10) {
+            if (!Array.isArray(c.path) || c.path.length === 0) c.path = [[0.25,0.6],[0.75,0.6]];
+            else if (c.path.length === 1) {
+              const p0 = c.path[0];
+              c.path.push([r2(clamp(p0[0] + (p0[0] > 0.6 ? -0.35 : 0.35), 0.1, 0.9)), p0[1]]);
+            } else if (c.path.length < 10) {
               const a = c.path[c.path.length-2], b = c.path[c.path.length-1];
               c.path.splice(c.path.length-1, 0, [r2((a[0]+b[0])*0.5), r2(clamp((a[1]+b[1])*0.5 - 0.08, 0.1, 0.92))]);
             }
@@ -1394,8 +1489,8 @@
           drawerBody.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => {
             pushUndo();
             const pr = b.dataset.pr;
-            if (pr==='idle') { c.mode='glide'; c.sway=true; c.shake=false; c.path=[c.path[0], [...c.path[0]]]; }
-            else if (pr==='walk') { c.mode='fade_step'; c.sway=true; c.shake=false; c.steps=0; c.easing='ease_in_out'; }
+            if (pr==='idle') { c.mode=(c.poses && c.poses.length > 1) ? 'pose_swap' : 'glide'; c.sway=true; c.shake=false; const p0=(c.path&&c.path[0])?c.path[0]:[0.5,0.6]; c.path=[[r2(p0[0]), r2(p0[1])]]; }
+            else if (pr==='walk') { c.mode='fade_step'; c.sway=true; c.shake=false; c.steps=0; c.easing='ease_in_out'; if (!c.path||c.path.length<2) { const p0=(c.path&&c.path[0])?c.path[0]:[0.25,0.6]; c.path=[p0, [r2(clamp(p0[0]+(p0[0]>0.6?-0.35:0.35),0.1,0.9)), p0[1]]]; } }
             else if (pr==='glide') { c.mode='glide'; c.sway=true; c.shake=false; c.easing='ease_in_out'; }
             else if (pr==='horror') { c.shake=true; c.sway=true; }
             renderAll();
@@ -1532,7 +1627,7 @@
               if (!c.poses || !c.poses.length) return;
               if (c.end <= s.start + 0.05 || c.start >= s.end - 0.05) return;
               const g = c.charGroupId ? findGroup(c.charGroupId) : null;
-              const pts = (Array.isArray(c.path) && c.path.length >= 2) ? c.path : [[0.25,0.6],[0.75,0.6]];
+              const pts = (Array.isArray(c.path) && c.path.length >= 1) ? c.path : [[0.5,0.6]];
               const delay = r2(Math.max(0, c.start - s.start));
               const moveDur = r2(Math.min(c.end, s.end) - Math.max(c.start, s.start));
               const lObj = {
@@ -1599,6 +1694,7 @@
           const u = URL.createObjectURL(f);
           if (images.has(f.name)) URL.revokeObjectURL(images.get(f.name));
           images.set(f.name, u);
+          idbPut('images', f.name, f);
           if (idx === 0) testImg.src = u;
           state.scenes.push({ id: uid('sc'), img: f.name, start: r2(cursor), end: r2(cursor + 4), mood: 'auto', tr: 'auto', fx: [], note: '' });
           cursor += 4;
@@ -1615,6 +1711,7 @@
         audioUrl = URL.createObjectURL(f);
         audioEl.src = audioUrl;
         state.audioName = f.name;
+        idbPut('audio', f.name, f);
         audioEl.onloadedmetadata = () => {
           state.audioDuration = r2(audioEl.duration || 0);
           pushUndo();
@@ -1635,6 +1732,7 @@
         files.forEach(f => {
           if (characters.has(f.name)) URL.revokeObjectURL(characters.get(f.name));
           characters.set(f.name, URL.createObjectURL(f));
+          idbPut('characters', f.name, f);
           if (!g.poses.some(p => p.name === f.name)) g.poses.push({ name: f.name, key_color: '' });
         });
         clearKeyCache();
@@ -1900,7 +1998,6 @@
       const monitorAreaEl = document.querySelector('.monitor-area');
       const tlZoneEl = document.querySelector('.timeline-zone');
       const btnExpandMon = $('btnExpandMonitor');
-      let focusMode = 'normal'; // 'normal' | 'monitor' | 'timeline'
       function setFocusMode(mode) {
         if (focusMode === mode) return;
         focusMode = mode;
@@ -1943,6 +2040,7 @@
       // Init
       load();
       renderAll();
+      restoreMediaFromIdb();
     })();
   </script>
 </body>
