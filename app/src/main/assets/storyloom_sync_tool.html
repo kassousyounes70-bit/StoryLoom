@@ -32,13 +32,31 @@
 
     /* ===== TOP ZONE: MONITOR + TRANSPORT ===== */
     .top-zone {
-      flex: 0 0 43%;
-      min-height: 148px;
-      max-height: 52%;
+      flex: 0 0 45%;
+      min-height: 112px;
+      max-height: 76%;
       display: flex;
       flex-direction: column;
       background: #05070c;
       border-bottom: 1px solid var(--border);
+      transition: flex-basis 0.22s ease, max-height 0.22s ease;
+    }
+    .app.focus-monitor .top-zone {
+      flex: 0 0 70%;
+      max-height: 76%;
+    }
+    .app.focus-timeline .top-zone {
+      flex: 0 0 24%;
+      max-height: 30%;
+    }
+    .app.focus-timeline .monitor-area {
+      padding: 2px;
+    }
+    .monitor-expand-btn {
+      position: absolute; bottom: 5px; right: 6px;
+      background: rgba(5,7,12,0.75); border: 1px solid rgba(34,211,238,0.5);
+      color: #cffafe; font-size: 10px; font-weight: 700;
+      padding: 2px 7px; border-radius: 6px; cursor: pointer; z-index: 12;
     }
     .transport-bar {
       height: 36px; flex: 0 0 36px;
@@ -78,7 +96,7 @@
       background: radial-gradient(circle at center, #0e1422 0%, #05070c 100%);
     }
     .monitor-frame {
-      position: relative; height: 100%; max-width: 100%;
+      position: relative; height: 100%; width: auto; max-width: 100%;
       aspect-ratio: 16 / 9;
       background: #000; border-radius: 7px;
       border: 1px solid rgba(34,211,238,0.4);
@@ -111,9 +129,10 @@
 
     /* ===== MIDDLE ZONE: MULTI-TRACK SCROLLABLE TIMELINE ===== */
     .timeline-zone {
-      flex: 1 1 auto; min-height: 0;
+      flex: 1 1 auto; min-height: 62px;
       display: flex; flex-direction: column;
       background: #0a0e18; position: relative;
+      transition: flex 0.22s ease;
     }
     .tl-scroll {
       flex: 1 1 auto; min-height: 0;
@@ -373,6 +392,7 @@
           <canvas id="monitorCanvas" width="960" height="540"></canvas>
           <div class="overlay-layer" id="overlayLayer"></div>
           <span class="monitor-badge" id="monitorBadge">جاهز — ارفع الصور من زر «رفع» بالأسفل</span>
+          <button class="monitor-expand-btn" id="btnExpandMonitor" type="button" title="تكبير/تصغير شاشة العرض">⤢</button>
         </div>
       </div>
     </section>
@@ -1874,6 +1894,51 @@
         renderMonitor();
       });
       window.addEventListener('pointerup', () => { if (wpDrag) { save(); wpDrag = null; } });
+
+      // ===== SMART FOCUS EXPAND (Monitor <-> Timeline) =====
+      const appEl = document.querySelector('.app');
+      const monitorAreaEl = document.querySelector('.monitor-area');
+      const tlZoneEl = document.querySelector('.timeline-zone');
+      const btnExpandMon = $('btnExpandMonitor');
+      let focusMode = 'normal'; // 'normal' | 'monitor' | 'timeline'
+      function setFocusMode(mode) {
+        if (focusMode === mode) return;
+        focusMode = mode;
+        appEl.classList.toggle('focus-monitor', mode === 'monitor');
+        appEl.classList.toggle('focus-timeline', mode === 'timeline');
+        if (btnExpandMon) btnExpandMon.textContent = mode === 'monitor' ? '⤡' : '⤢';
+        // Re-sync monitor & ruler layout after CSS transition
+        setTimeout(() => { renderMonitor(); }, 240);
+      }
+      if (monitorAreaEl) {
+        monitorAreaEl.addEventListener('pointerdown', (e) => {
+          if (e.target && e.target.id === 'btnExpandMonitor') return;
+          setFocusMode('monitor');
+        });
+      }
+      if (tlZoneEl) {
+        tlZoneEl.addEventListener('pointerdown', () => {
+          setFocusMode('timeline');
+        });
+      }
+      if (btnExpandMon) {
+        btnExpandMon.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setFocusMode(focusMode === 'monitor' ? 'normal' : 'monitor');
+        });
+      }
+      // Pressing Play expands Monitor automatically for better viewing
+      const origPlayBtnClick = $('btnPlay').onclick;
+      $('btnPlay').onclick = () => {
+        if (!state.playing) setFocusMode('monitor');
+        if (origPlayBtnClick) origPlayBtnClick();
+      };
+      // Opening/closing bottom drawer resets to balanced view
+      const origOpenDrawer = openDrawer;
+      openDrawer = function (name) {
+        setFocusMode('normal');
+        return origOpenDrawer(name);
+      };
 
       // Init
       load();
