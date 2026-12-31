@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -34,13 +35,12 @@ import kotlin.math.roundToInt
 
 /**
  * StoryLoom Universal Offline Plugin Renderer (Android 7.0+ / minSdk 24).
- * Runs ANY downloaded style pack's engine.js inside a local offline WebView HTML5 Canvas
- * and encodes the rendered frames straight to H.264 MP4 via MediaCodec + MediaMuxer.
+ * Supports BOTH:
+ *  - Classic 2D Canvas style packs (render_mode = "2d", default — software layer)
+ *  - 3D WebGL / Three.js style packs (render_mode = "webgl" — hardware layer + low-RAM scaling + throttle)
  *
- * - Stages resized JPEGs to disk (cacheDir/sl_render_imgs/) to avoid OOM on 100+ scene stories.
- * - Serves images via both file:// URLs and @JavascriptInterface Base64 bridge (StoryLoomBridge).
- * - Writes MP4 output to filesDir/sl_renders/ and finalizes muxer.stop() BEFORE copying to MediaStore.
- * - Uses H.264 VBR bitrate scaled by resolution + KEY_I_FRAME_INTERVAL = 5 for smaller, compatible files.
+ * Also supports optional local vendor scripts listed in manifest.json -> "vendor_scripts": ["vendor/three.min.js"]
+ * and safe frame throttling ("throttle_ms") + low-resolution internal scaling ("render_scale") to protect phone RAM/thermals.
  */
 object PluginWebViewRenderer {
 
@@ -79,7 +79,7 @@ object PluginWebViewRenderer {
         latch.await(timeoutMs, TimeUnit.MILLISECONDS)
     }
 
-    private fun evalJsSync(webView: WebView, script: String, timeoutMs: Long = 5_000L): String {
+    private fun evalJsSync(webView: WebView, script: String, timeoutMs: Long = 8_000L): String {
         var result = ""
         val latch = CountDownLatch(1)
         Handler(Looper.getMainLooper()).post {
@@ -101,11 +101,6 @@ object PluginWebViewRenderer {
         return inSampleSize
     }
 
-    /**
-     * Writes resized JPEG copies of scene images into stageDir and returns:
-     * - first: map of image keys -> staged File (for StoryLoomBridge on-demand Base64 reads)
-     * - second: JSON string mapping image keys -> file:// URLs (for direct WebView loading)
-     */
     private fun stageImagesToDisk(
         context: Context,
         stageDir: File,
@@ -119,53 +114,72 @@ object PluginWebViewRenderer {
 
         for ((name, uri) in imageFilesByName) {
             try {
-                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, boundsOpts)
+                    BitmapFactory.decodeStream(it, null, bounds)
                 }
-                val rawW = boundsOpts.outWidth
-                val rawH = boundsOpts.outHeight
-                if (rawW <= 0 || rawH <= 0) continue
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue
 
-                val decodeOpts = BitmapFactory.Options().apply {
-                    inSampleSize = calculateInSampleSize(rawW, rawH, maxSide)
+                val sampleOpts = BitmapFactory.Options().apply {
+                    inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSide)
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
-                val orig = context.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, decodeOpts)
+                val rawBmp = context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, sampleOpts)
                 } ?: continue
 
-                val scale = minOf(1f, maxSide.toFloat() / maxOf(orig.width, orig.height).toFloat())
-                val bmp = if (scale < 0.99f) {
-                    val nw = max(1, (orig.width * scale).roundToInt())
-                    val nh = max(1, (orig.height * scale).roundToInt())
-                    Bitmap.createScaledBitmap(orig, nw, nh, true).also {
-                        if (it !== orig) orig.recycle()
+                val scale = maxSide.toFloat() / max(rawBmp.width, rawBmp.height).toFloat()
+                val finalBmp = if (scale < 1f) {
+                    val rw = max(1, (rawBmp.width * scale).roundToInt())
+                    val rh = max(1, (rawBmp.height * scale).roundToInt())
+                    Bitmap.createScaledBitmap(rawBmp, rw, rh, true).also {
+                        if (it !== rawBmp) rawBmp.recycle()
                     }
                 } else {
-                    orig
+                    rawBmp
                 }
 
                 val outImg = File(stageDir, "img_${idx++}.jpg")
                 FileOutputStream(outImg).use { fos ->
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 86, fos)
+                    finalBmp.compress(Bitmap.CompressFormat.JPEG, 88, fos)
                 }
-                bmp.recycle()
+                finalBmp.recycle()
 
                 val fileUrl = Uri.fromFile(outImg).toString()
                 fileMap[name] = outImg
+                fileMap[name.lowercase()] = outImg
                 urlObj.put(name, fileUrl)
-
-                val lower = name.trim().lowercase()
-                if (lower != name) {
-                    fileMap[lower] = outImg
-                    urlObj.put(lower, fileUrl)
-                }
+                urlObj.put(name.lowercase(), fileUrl)
             } catch (e: Exception) {
                 Log.w(TAG, "Skipped image $name: ${e.message}")
             }
         }
         return fileMap to urlObj.toString()
+    }
+
+    private fun readPluginManifest(plugin: PluginManager.PluginInfo): JSONObject {
+        val mf = File(plugin.dir, "manifest.json")
+        return try {
+            if (mf.exists()) JSONObject(mf.readText(Charsets.UTF_8)) else JSONObject()
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
+
+    private fun decodeDataUrlBitmap(rawJsResult: String): Bitmap? {
+        if (rawJsResult.length < 32) return null
+        val cleaned = rawJsResult
+            .trim()
+            .removeSurrounding("\"")
+            .replace("\\/", "/")
+        val commaIdx = cleaned.indexOf(',')
+        if (commaIdx < 0) return null
+        return try {
+            val bytes = Base64.decode(cleaned.substring(commaIdx + 1), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -176,15 +190,25 @@ object PluginWebViewRenderer {
         onProgress: (percent: Int, label: String) -> Unit,
         imageFilesByName: Map<String, Uri> = emptyMap()
     ): KaragozRenderer.RenderResult {
-        // Use fast, 100%-reliable native Android Canvas renderer for faceless-cinema
         if (plugin.id == "faceless-cinema" && imageFilesByName.isNotEmpty()) {
             return FacelessCinemaNativeRenderer.render(context, plugin, storyJson, onProgress, imageFilesByName)
         }
+
+        val manifest = readPluginManifest(plugin)
+        val renderMode = manifest.optString("render_mode", "2d").lowercase()
+        val isWebGL = renderMode == "webgl"
+
         val root = JSONObject(storyJson)
         val meta = root.optJSONObject("meta") ?: root
-        val w = meta.optInt("width", 1280)
-        val h = meta.optInt("height", 720)
-        val fps = meta.optInt("fps", 24)
+        val w = meta.optInt("width", if (isWebGL) 720 else 1280)
+        val h = meta.optInt("height", if (isWebGL) 1280 else 720)
+        val fps = meta.optInt("fps", if (isWebGL) 15 else 24).coerceIn(6, 60)
+
+        // Low-memory controls: scale down internal WebGL canvas & yield between frames if desired
+        val renderScale = meta.optDouble("render_scale", if (isWebGL) 0.5 else 1.0).coerceIn(0.25, 1.0)
+        val cw = max(160, (w * renderScale).roundToInt() and 0xFFFE)
+        val ch = max(160, (h * renderScale).roundToInt() and 0xFFFE)
+        val throttleMs = meta.optLong("throttle_ms", if (isWebGL) 18L else 0L).coerceIn(0L, 200L)
 
         val stageDir = File(context.cacheDir, "sl_render_imgs")
         try { stageDir.deleteRecursively() } catch (_: Exception) {}
@@ -202,26 +226,86 @@ object PluginWebViewRenderer {
         try {
             val (stagedFiles, imageUrlsJs) = if (imageFilesByName.isNotEmpty()) {
                 onProgress(2, "جارٍ تجهيز صور المشاهد (${imageFilesByName.size})...")
-                stageImagesToDisk(context, stageDir, imageFilesByName, max(w, h) * 115 / 100)
+                stageImagesToDisk(context, stageDir, imageFilesByName, max(cw, ch) * 115 / 100)
             } else {
                 emptyMap<String, File>() to "{}"
             }
 
+            // Build local vendor script tags if declared in manifest.json (100% offline!)
+            val vendorScriptsHtml = StringBuilder()
+            val vendors = manifest.optJSONArray("vendor_scripts")
+            if (vendors != null) {
+                for (i in 0 until vendors.length()) {
+                    val rel = vendors.optString(i, "")
+                    if (rel.isBlank()) continue
+                    val vf = File(plugin.dir, rel)
+                    if (vf.exists()) {
+                        vendorScriptsHtml.append("<script src=\"").append(Uri.fromFile(vf)).append("\"></script>\n")
+                    }
+                }
+            }
+
             val engineJs = plugin.jsEngineFile.readText(Charsets.UTF_8)
-            val html = """
+            val html = if (isWebGL) {
+                """
                 <!DOCTYPE html>
                 <html dir="rtl" lang="ar">
                 <head><meta charset="utf-8">
                   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
                   <style>
-                  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#000000; }
-                  canvas { display:block; width:100vw; height:100vh; }
-                </style></head>
+                    html, body { margin:0; padding:0; width:${cw}px; height:${ch}px; overflow:hidden; background:#0b0a20; }
+                    canvas { display:block; width:${cw}px; height:${ch}px; }
+                  </style>
+                </head>
+                <body><canvas id="c" width="${cw}" height="${ch}"></canvas>
+                <script>
+                  window.__STORYLOOM_IMAGE_URLS__ = $imageUrlsJs;
+                  window.__STORYLOOM_IMAGES__ = {};
+                  window.__SL_WEBGL_LOST__ = false;
+                  document.getElementById('c').addEventListener('webglcontextlost', function(e) {
+                    e.preventDefault();
+                    window.__SL_WEBGL_LOST__ = true;
+                  }, false);
+                </script>
+                $vendorScriptsHtml
+                <script>$engineJs</script>
+                <script>
+                  window.__slCanvas = document.getElementById('c');
+                  window.__slRenderAt = function(t) {
+                    if (window.__SL_WEBGL_LOST__) return 'lost';
+                    if (window.StoryLoomPlugin && typeof window.StoryLoomPlugin.renderFrameWebGL === 'function') {
+                      window.StoryLoomPlugin.renderFrameWebGL(window.__slCanvas, t);
+                    } else if (window.StoryLoomPlugin && typeof window.StoryLoomPlugin.renderFrame === 'function') {
+                      window.StoryLoomPlugin.renderFrame(window.__slCanvas.getContext('2d'), t);
+                    }
+                    return 'ok';
+                  };
+                  window.__slCaptureFrame = function() {
+                    try {
+                      return window.__slCanvas.toDataURL('image/png');
+                    } catch (e) {
+                      return '';
+                    }
+                  };
+                </script></body></html>
+                """.trimIndent()
+            } else {
+                """
+                <!DOCTYPE html>
+                <html dir="rtl" lang="ar">
+                <head><meta charset="utf-8">
+                  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+                  <style>
+                    html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#000000; }
+                    canvas { display:block; width:100vw; height:100vh; }
+                  </style>
+                </head>
                 <body><canvas id="c" width="${w}" height="${h}"></canvas>
                 <script>
                   window.__STORYLOOM_IMAGE_URLS__ = $imageUrlsJs;
                   window.__STORYLOOM_IMAGES__ = {};
                 </script>
+                $vendorScriptsHtml
                 <script>$engineJs</script>
                 <script>
                   window.__slCanvas = document.getElementById('c');
@@ -231,7 +315,8 @@ object PluginWebViewRenderer {
                     return (window.__SL_IMAGES_READY__ !== false) ? 'ok' : 'wait';
                   };
                 </script></body></html>
-            """.trimIndent()
+                """.trimIndent()
+            }
 
             val htmlFile = File(stageDir, "index.html")
             htmlFile.writeText(html, Charsets.UTF_8)
@@ -240,6 +325,7 @@ object PluginWebViewRenderer {
             runOnMainSync {
                 val wv = WebView(context).apply {
                     settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
                     settings.allowFileAccess = true
                     @Suppress("DEPRECATION")
                     settings.allowFileAccessFromFileURLs = true
@@ -250,7 +336,8 @@ object PluginWebViewRenderer {
                     settings.loadWithOverviewMode = false
                     settings.textZoom = 100
                     setInitialScale(100)
-                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                    // WebGL 3D requires HARDWARE layer; classic 2D keeps SOFTWARE for compatibility
+                    setLayerType(if (isWebGL) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_SOFTWARE, null)
                     addJavascriptInterface(ImageBridge(stagedFiles), "StoryLoomBridge")
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
@@ -258,19 +345,21 @@ object PluginWebViewRenderer {
                         }
                     }
                     measure(
-                        View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)
+                        View.MeasureSpec.makeMeasureSpec(if (isWebGL) cw else w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(if (isWebGL) ch else h, View.MeasureSpec.EXACTLY)
                     )
-                    layout(0, 0, w, h)
+                    layout(0, 0, if (isWebGL) cw else w, if (isWebGL) ch else h)
                     loadUrl(Uri.fromFile(htmlFile).toString())
                 }
                 webViewRef = wv
             }
-            readyLatch.await(15, TimeUnit.SECONDS)
+            readyLatch.await(18, TimeUnit.SECONDS)
             val wv = webViewRef ?: throw IllegalStateException("Failed to initialize WebView plugin host")
 
             val escapedJson = JSONObject.quote(storyJson)
-            val initRes = evalJsSync(wv, "JSON.stringify(window.StoryLoomPlugin.init($escapedJson, $w, $h));")
+            val initW = if (isWebGL) cw else w
+            val initH = if (isWebGL) ch else h
+            val initRes = evalJsSync(wv, "JSON.stringify(window.StoryLoomPlugin.init($escapedJson, $initW, $initH));")
             val duration = try {
                 val clean = initRes.trim('"').replace("\\\"", "\"")
                 JSONObject(clean).optDouble("duration", 10.0)
@@ -292,9 +381,9 @@ object PluginWebViewRenderer {
 
             val maxSide = max(w, h)
             val targetBitrate = when {
-                maxSide <= 860 -> 750_000     // 480p
-                maxSide <= 1300 -> 1_200_000  // 720p
-                else -> 2_200_000             // 1080p+
+                maxSide <= 860 -> 750_000
+                maxSide <= 1300 -> 1_300_000
+                else -> 2_400_000
             }
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -342,6 +431,7 @@ object PluginWebViewRenderer {
                 }
             }
 
+            val dstRect = Rect(0, 0, w, h)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bitmap = bmp
             val bCanvas = Canvas(bmp)
@@ -350,6 +440,10 @@ object PluginWebViewRenderer {
             for (fi in 0 until totalFrames) {
                 val t = fi.toDouble() / fps
                 val rStatus = evalJsSync(wv, "window.__slRenderAt($t);")
+
+                if (rStatus.contains("lost")) {
+                    throw IllegalStateException("فقد الهاتف سياق WebGL مؤقتاً أثناء الرندر بسبب ضغط الذاكرة — جرّب تقليل render_scale أو إغلاق التطبيقات بالخلفية.")
+                }
 
                 if (hasLazyImages && rStatus.contains("wait")) {
                     val deadline = System.currentTimeMillis() + 3_000L
@@ -360,15 +454,31 @@ object PluginWebViewRenderer {
                     evalJsSync(wv, "window.__slRenderAt($t);")
                 }
 
-                runOnMainSync {
-                    wv.scrollTo(0, 0)
-                    wv.invalidate()
-                    wv.draw(bCanvas)
+                var frameBmp: Bitmap? = null
+                if (isWebGL) {
+                    val dataUrl = evalJsSync(wv, "window.__slCaptureFrame();", timeoutMs = 10_000L)
+                    frameBmp = decodeDataUrlBitmap(dataUrl)
                 }
+
                 val sc = surface.lockCanvas(null)
-                sc.drawBitmap(bmp, 0f, 0f, null)
+                if (frameBmp != null) {
+                    sc.drawBitmap(frameBmp, null, dstRect, null)
+                    frameBmp.recycle()
+                } else {
+                    runOnMainSync {
+                        wv.scrollTo(0, 0)
+                        wv.invalidate()
+                        wv.draw(bCanvas)
+                    }
+                    sc.drawBitmap(bmp, 0f, 0f, null)
+                }
                 surface.unlockCanvasAndPost(sc)
                 drain(false)
+
+                if (throttleMs > 0L) {
+                    Thread.sleep(throttleMs)
+                }
+
                 if (fi % max(1, totalFrames / 25) == 0 || fi == totalFrames - 1) {
                     onProgress(((fi + 1) * 100) / totalFrames, "${plugin.name} ${fi + 1}/$totalFrames")
                 }
@@ -376,7 +486,6 @@ object PluginWebViewRenderer {
 
             drain(true)
 
-            // CRITICAL: finalize encoder & muxer BEFORE copying outFile so the MP4 moov atom is written!
             encoder?.stop()
             encoder?.release()
             encoder = null
@@ -407,12 +516,17 @@ object PluginWebViewRenderer {
 
             return KaragozRenderer.RenderResult(savedUri, outFile.name, w, h, duration)
         } finally {
+            webViewRef?.let { wv ->
+                try {
+                    evalJsSync(wv, "if (window.StoryLoomPlugin && typeof window.StoryLoomPlugin.dispose === 'function') window.StoryLoomPlugin.dispose();", 2_000L)
+                } catch (_: Exception) {}
+                runOnMainSync(3_000L) { try { wv.destroy() } catch (_: Exception) {} }
+            }
             try { encoder?.stop() } catch (_: Exception) {}
             try { encoder?.release() } catch (_: Exception) {}
             try { if (started) muxer?.stop() } catch (_: Exception) {}
             try { muxer?.release() } catch (_: Exception) {}
             try { bitmap?.recycle() } catch (_: Exception) {}
-            webViewRef?.let { wv -> runOnMainSync(3_000L) { try { wv.destroy() } catch (_: Exception) {} } }
             try { stageDir.deleteRecursively() } catch (_: Exception) {}
         }
     }

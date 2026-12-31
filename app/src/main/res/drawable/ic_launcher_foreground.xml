@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Blue stylized StoryLoom feather -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M74,26 C64,25 49,33 39,47 C32,57 29,67 28,76 L34,70 C40,68 48,66 55,61 C61,57 65,51 67,46 L59,46 C64,42 70,38 74,33 C75,30 75,27 74,26 Z" />
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M74,26 C69,36 60,48 48,59 C41,65 35,70 28,76 L26,82 C26,83 27,84 28,83 C35,77 45,70 55,62 C66,52 74,40 76,29 C76,27 75,26 74,26 Z" />
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M72,29 C60,40 46,56 32,74 L30,78 C32,77 35,75 37,73 C50,58 63,43 73,31 Z" />
+</vector>

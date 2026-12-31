@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Internet is used ONLY when the user opts into their own BYOK API key -->
+    <!-- Internet is used ONLY when the user opts into their own BYOK API key or downloads catalog packs -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Floating prompt overlay & Messenger-style render progress bubble -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -12,6 +12,9 @@
 
     <application
         android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="StoryLoom"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
