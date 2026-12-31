@@ -80,13 +80,15 @@
       "id": "ps2",
       "name": "أسلوب PS2 السينمائي",
       "name_en": "PS2 Retro 3D Story",
-      "version": "1.1.0",
-      "description": "محرك ثلاثي الأبعاد حر ومرن بأسلوب ألعاب 2001-2005 (PS2): يبني أي كائن أو أثاث تلقائياً من JSON عبر parts[] مع حركة وإضاءة وجزيئات. بدون صور خارجية، وخفيف على الرام.",
+      "version": "2.0.0",
+      "description": "محرك WebGL ثلاثي الأبعاد حقيقي مدمج (Three.js r178 أوفلاين) بأسلوب ألعاب PS2: خامات مرسومة برمجياً، إضاءة وضباب حقيقيان، ظلال أرضية، باني مجسمات شامل custom + parts[]، وخطوط CRT.",
       "file": "style_packs/ps2-v1.zip",
-      "sha256": "dcb0b75fdf29cc125b2a771b631345dcce367f539306bda5bd5a518ed755f8b8",
+      "sha256": "22d3f68fe801adbdaca74273cd721b282c3830177b3d9e54855459e50673cfac",
       "min_app_version": "2.1.0",
       "preview_video": "previews/ps2.mp4",
-      "enabled": true
+      "enabled": true,
+      "size_bytes": 402920,
+      "render_mode": "webgl"
     }
   ]
 }
