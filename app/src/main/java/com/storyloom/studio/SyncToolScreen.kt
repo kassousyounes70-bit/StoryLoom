@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -108,6 +110,15 @@ private class SyncExportBridge(private val context: Context) {
     }
 }
 
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun SyncToolScreen(onBack: () -> Unit) {
@@ -140,9 +151,17 @@ fun SyncToolScreen(onBack: () -> Unit) {
         cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
     }
 
-    // Track project state on exit so user gets Continue / New Project next time
+    // Auto-switch to landscape for PowerDirector-style timeline editor & restore on exit
     DisposableEffect(Unit) {
+        val activity = context.findActivity()
+        val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        try {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } catch (_: Exception) {}
         onDispose {
+            try {
+                activity?.requestedOrientation = prevOrientation
+            } catch (_: Exception) {}
             try {
                 webViewRef?.evaluateJavascript("if (window.SL_HAS_PROJECT) window.SL_HAS_PROJECT(); else false;") { res ->
                     val has = res?.trim()?.equals("true", ignoreCase = true) == true
@@ -201,7 +220,7 @@ fun SyncToolScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xFF121626))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
