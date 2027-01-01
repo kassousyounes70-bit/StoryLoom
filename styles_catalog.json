@@ -80,14 +80,14 @@
       "id": "ps2",
       "name": "أسلوب PS2 السينمائي",
       "name_en": "PS2 Retro 3D Story",
-      "version": "5.0.0",
+      "version": "5.0.1",
       "description": "محرك PS2 الأصلي الكامل (منقول من template.html): شخصيات بملامح وجه مرسومة ومفاصل IK، سيارات مفتوحة المقصورة بخامات مرسومة، انعكاس حقيقي على طريق مبلل، مبانٍ بطوب ولافتات نيون، وتأثير تلفاز قديم/interlace.",
       "file": "style_packs/ps2-v1.zip",
-      "sha256": "3405e7b3b5e7380a99431d0b01c9de4ae926ab973c78e245b2cff794529ea6a9",
+      "sha256": "29cb10bb807fcb3dc7dc5aca9f54982818a7e05b61585807f41495f98751dbeb",
       "min_app_version": "2.1.0",
       "preview_video": "previews/ps2.mp4",
       "enabled": true,
-      "size_bytes": 441360,
+      "size_bytes": 442071,
       "render_mode": "webgl"
     }
   ]
