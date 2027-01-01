@@ -83,11 +83,11 @@
       "version": "4.2.0",
       "description": "محرك PS2 الأصلي الكامل (منقول من template.html): شخصيات بملامح وجه مرسومة ومفاصل IK، سيارات مفتوحة المقصورة بخامات مرسومة، انعكاس حقيقي على طريق مبلل، مبانٍ بطوب ولافتات نيون، وتأثير تلفاز قديم/interlace.",
       "file": "style_packs/ps2-v1.zip",
-      "sha256": "f6f327144769ae33a517db09119b82c5f4ac01a8d2de0f8c497c57de1f9e44bb",
+      "sha256": "e3017c91a329bb84c568a060462222fb9ad458666bf9d03e34c7c826e555f93f",
       "min_app_version": "2.1.0",
       "preview_video": "previews/ps2.mp4",
       "enabled": true,
-      "size_bytes": 429118,
+      "size_bytes": 433337,
       "render_mode": "webgl"
     }
   ]
